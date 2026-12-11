@@ -500,6 +500,12 @@ export function copyContour(walls, state) {
   }));
 }
 
+function keepKind(kind) {
+  if (CATALOG[kind]) return kind;
+  if (typeof kind === "string" && /^(pf|sh|lb):[a-z0-9-]{1,96}$/.test(kind)) return kind;
+  return "table";
+}
+
 function num(value, min, max, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
@@ -543,7 +549,7 @@ export function sanitize(raw) {
       })).filter((wall) => Math.hypot(wall.x2 - wall.x1, wall.z2 - wall.z1) >= MIN_WALL),
       furniture: furniture.map((item) => ({
         id: String(item.id || takeId(state)),
-        kind: CATALOG[item.kind] ? item.kind : "table",
+        kind: keepKind(item.kind),
         x: num(item.x, -HALF_W, HALF_W, 0),
         z: num(item.z, -HALF_D, HALF_D, 0),
         yaw: num(item.yaw, -Math.PI * 2, Math.PI * 2, 0),
