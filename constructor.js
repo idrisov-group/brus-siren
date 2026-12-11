@@ -7,6 +7,10 @@ import {
   runSelfCheck, sampleState, sanitize, snapFurniture, snapWallEnd, wallConflict,
   wardrobeCut, yawForLocalXAlong,
 } from "./constructor-core.mjs";
+// Библиотеки мебели. Импорт и вызов ниже нужны, чтобы каталог пережил чужую правку конструктора.
+import { attachLibraryModel, mountInteriorLibraries, registerInteriorCatalog } from "./packs/interior-libraries.mjs";
+
+registerInteriorCatalog(CATALOG);
 
 const SAVE_KEY = "siren-house-v1";
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -140,6 +144,7 @@ function publish() {
 
 function disposeObject(object) {
   object.traverse((child) => {
+    if (child.userData.libraryShared) return;
     if (child.geometry) child.geometry.dispose();
     if (child.material) {
       const list = Array.isArray(child.material) ? child.material : [child.material];
@@ -172,6 +177,22 @@ function furnitureGroup(item, base) {
   group.position.set(item.x, base, item.z);
   group.rotation.y = item.yaw;
   group.userData.itemId = item.id;
+  const librarySpec = CATALOG[item.kind];
+  if (librarySpec && librarySpec.pack) {
+    attachLibraryModel(group, item, librarySpec, THREE, rebuild, setStatus);
+    const mark = new THREE.Mesh(new THREE.BoxGeometry(item.w * 0.35, 0.03, 0.03), mat(0xe23e8c));
+    mark.position.set(0, Math.min(item.h, 0.9), -item.d / 2 - 0.02);
+    group.add(mark);
+    if (selected && selected.type === "furniture" && selected.id === item.id) {
+      const lines = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(item.w, item.h, item.d)),
+        new THREE.LineBasicMaterial({ color: 0xe23e8c })
+      );
+      lines.position.y = item.h / 2;
+      group.add(lines);
+    }
+    return tag(group, { type: "furniture", id: item.id });
+  }
   const honey = mat(0xe7c48a);
   const plum = mat(0x3a1458);
   const cream = mat(0xfff8fd);
@@ -573,7 +594,7 @@ function renderInspector() {
   const item = level.furniture.find((entry) => selected && selected.type === "furniture" && entry.id === selected.id);
   const wall = level.walls.find((entry) => selected && selected.type === "wall" && entry.id === selected.id);
   if (item) {
-    const box = el("section", {}, [el("h2", {}, [CATALOG[item.kind].name])]);
+    const box = el("section", {}, [el("h2", {}, [(CATALOG[item.kind] && CATALOG[item.kind].name) || "Предмет"])]);
     const number = (label, value, min, max, step, apply) => {
       const input = el("input", { type: "number", min, max, step, value });
       input.addEventListener("change", () => {
@@ -715,6 +736,7 @@ function tryOpening(kind, wallId, point) {
 
 function placeItem(kind, x, z) {
   const spec = CATALOG[kind];
+  if (!spec) return;
   let item = {
     id: "tmp", kind, x, z, yaw: 0,
     w: spec.w, d: spec.d, h: spec.h,
@@ -967,6 +989,7 @@ function worldToClient(x, z) {
 function bootCatalog() {
   const catalog = document.getElementById("catalog");
   for (const [kind, spec] of Object.entries(CATALOG)) {
+    if (spec.pack) continue;
     const button = el("button", { type: "button", "data-kind": kind }, [spec.name]);
     button.addEventListener("click", () => {
       armed = kind;
@@ -975,6 +998,16 @@ function bootCatalog() {
     });
     catalog.append(button);
   }
+  // Библиотеки мебели. Кнопка «Модели» дописывается сюда, панель эскиза не разъезжается.
+  mountInteriorLibraries({
+    catalog,
+    stage: document.querySelector(".stage"),
+    setStatus,
+    arm(kind) {
+      armed = kind;
+      setTool("furniture");
+    },
+  });
 }
 
 document.querySelectorAll("[data-tool]").forEach((button) => {
