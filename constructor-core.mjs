@@ -442,7 +442,7 @@ export function blankFloor() {
 }
 
 export function blankState() {
-  return { v: 1, nextId: 1, floorIndex: 0, roof: "gable", cutaway: false, names: {}, floors: [blankFloor(), blankFloor(), blankFloor()] };
+  return { v: 1, nextId: 1, floorIndex: 0, roof: "none", cutaway: false, names: {}, floors: [blankFloor(), blankFloor(), blankFloor()] };
 }
 
 function takeId(state) {

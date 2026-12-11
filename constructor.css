@@ -101,3 +101,5 @@ header button,header .file{padding:9px}.history{gap:3px}.history button{flex-dir
 .lib-sheet button{overflow-wrap:anywhere}
 #catalog button:last-child{background:#53345e;color:white}
 @media(max-width:600px){.lib-sheet{inset:6px}.lib-sheet button{font-size:12px;padding:5px}.lib-sheet .note{font-size:11px}}
+
+#catalog button:last-child svg{color:#ffd6e8}

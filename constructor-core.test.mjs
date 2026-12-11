@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runSelfCheck, sanitize } from "./constructor-core.mjs";
+import { runSelfCheck, sanitize, blankState } from "./constructor-core.mjs";
 
 test("wall snap, rooms, openings and wardrobe cut", () => {
   const report = runSelfCheck();
@@ -30,3 +30,10 @@ for (const [key, area] of [['fog',96],['peony',80],['ink',64]]) {
     assert.equal(rooms.reduce((sum,r)=>sum+r.area,0),area);
   });
 }
+
+test("a new lot starts open and an existing roof survives import", () => {
+  const state = blankState();
+  assert.equal(state.roof, "none");
+  state.roof = "gable";
+  assert.equal(sanitize(JSON.stringify(state)).roof, "gable");
+});
