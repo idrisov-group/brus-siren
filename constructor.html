@@ -13,17 +13,15 @@
 </head>
 <body>
   <a class="skip" href="#tools">К инструментам</a>
-  <header class="top">
-    <a class="word" href="index.html">Сирень</a>
-    <div>
+  <div class="bench">
+    <a class="brand cell" href="index.html">Сирень</a>
+    <header class="title cell">
       <h1>Конструктор</h1>
-      <p class="lede">Участок 16×12 м. Стены ведутся по сетке, как в режиме стройки. Размеры — эскиз витрины, не проект и не расчёт конструкции.</p>
-    </div>
-    <a href="index.html">К главам</a>
-  </header>
+      <p>Участок 16×12 м. Стены по сетке. Размеры — эскиз витрины, не проект.</p>
+    </header>
+    <a class="back cell" href="index.html">К главам</a>
 
-  <div class="shell">
-    <div class="tools" id="tools" role="toolbar" aria-label="Инструменты стройки">
+    <nav class="tools cell" id="tools" role="toolbar" aria-label="Инструменты стройки">
       <button type="button" data-tool="wall" aria-pressed="true">Стена</button>
       <button type="button" data-tool="door" aria-pressed="false">Дверь</button>
       <button type="button" data-tool="window" aria-pressed="false">Окно</button>
@@ -35,63 +33,65 @@
       <button type="button" data-act="orbit-r">Вид вправо</button>
       <button type="button" data-act="zoom-in">Ближе</button>
       <button type="button" data-act="zoom-out">Дальше</button>
-    </div>
+    </nav>
 
-    <div class="stage">
+    <div class="stage cell">
       <canvas id="view" aria-label="Участок в трёх измерениях"></canvas>
-      <canvas id="plan" width="560" height="420" aria-label="План текущего этажа"></canvas>
-      <p id="status" role="status">Загрузка сцены.</p>
     </div>
 
-    <aside class="panel" aria-label="Свойства эскиза">
-      <h2>Этаж и дом</h2>
-      <p class="note" id="floor-label">Этаж 1 из 3. Высота стены в рисунке 2,7 м.</p>
-      <div class="row">
+    <aside class="panel cell" aria-label="Свойства эскиза">
+      <div class="panel-head">
+        <h2>Этаж и дом</h2>
+        <p class="note" id="floor-label">Этаж 1 из 3. Высота стены в рисунке 2,7 м.</p>
+      </div>
+      <div class="actions">
+        <button type="button" class="span" data-act="roof">Крыша</button>
         <button type="button" data-act="floor-down">Этаж ниже</button>
         <button type="button" data-act="floor-up">Этаж выше</button>
         <button type="button" data-act="lift">Контур наверх</button>
-      </div>
-      <div class="row">
-        <button type="button" data-act="roof">Крыша</button>
+        <button type="button" data-act="blank">Пустой участок</button>
         <button type="button" data-act="cutaway" aria-pressed="false">Срез стен</button>
         <button type="button" data-act="undo">Отмена</button>
         <button type="button" data-act="redo">Повтор</button>
-      </div>
-      <div class="row">
         <button type="button" data-act="sample">Эскиз Пион</button>
-        <button type="button" data-act="blank">Пустой участок</button>
       </div>
-      <h2>Мебель</h2>
+      <h2 class="catalog-title">Мебель</h2>
       <div class="catalog" id="catalog" role="toolbar" aria-label="Каталог мебели"></div>
       <div id="inspector"></div>
-      <div class="file-row">
+      <div class="files">
         <button type="button" data-act="download">Скачать эскиз</button>
-        <label>Открыть файл <input id="upload" type="file" accept="application/json,.json"></label>
+        <label class="file-btn">Открыть файл
+          <input id="upload" type="file" accept="application/json,.json">
+        </label>
       </div>
-      <p class="note">Тяните стену левой кнопкой или щёлкните дважды, чтобы вести цепочку. Без Shift стена ложится прямо. Shift включает шаг 15°. Правая кнопка крутит вид. Клавиши 1–7 — инструменты, Ctrl+Z — отмена, R — поворот предмета.</p>
     </aside>
-  </div>
 
-  <footer class="foot">
-    <p>Конструктор витрины «Сирень». Метры на плане — рисунок, по которому сравнивают задумку, а не чертёж для цеха и не расчёт бруса.</p>
-    <p>Порядок привязки стены (угол, стык, шаг 15°, сетка) взят из <a href="https://github.com/ch-bas/threejs-sims-house-builder">threejs-sims-house-builder</a>, MIT, © 2026 Bassem Chagra. Код этой страницы написан отдельно. Знаки и модели The Sims не используются.</p>
-    <p>Дуга двери на плане и рулетка между двумя точками — приём <a href="https://github.com/Sergey70/FlatPlan">FlatPlan</a>. Предмет с шириной, глубиной и высотой в сантиметрах — приём <a href="https://github.com/Hi-Tech-Mechanic/furniture-3d-planner">furniture-3d-planner</a>. Список досок шкафа — приём <a href="https://github.com/f0xeri/WardrobeDesigner">WardrobeDesigner</a>, это эскиз раскроя. Имя комнаты и её площадь — приём <a href="https://github.com/Kurganov1993/homeRoom">homeRoom</a>, без генерации картинок.</p>
-  </footer>
+    <figure class="plan-cell cell">
+      <canvas id="plan" width="560" height="420" aria-label="План текущего этажа"></canvas>
+    </figure>
+
+    <div class="hint cell">
+      <p id="status" role="status">Загрузка сцены.</p>
+      <p class="how">Тяните стену левой кнопкой. Двойной щелчок продолжает цепочку. Shift включает шаг 15°. Правая кнопка крутит вид. Клавиши 1–7 — инструменты, Ctrl+Z — отмена, R — поворот предмета.</p>
+      <p class="legal">Порядок привязки стены взят из <a href="https://github.com/ch-bas/threejs-sims-house-builder">threejs-sims-house-builder</a>, MIT, © 2026 Bassem Chagra. Код этой страницы написан отдельно. Знаки The Sims не используются. Дуга двери и рулетка — приём <a href="https://github.com/Sergey70/FlatPlan">FlatPlan</a>. Размеры предмета — приём <a href="https://github.com/Hi-Tech-Mechanic/furniture-3d-planner">furniture-3d-planner</a>. Список досок шкафа — приём <a href="https://github.com/f0xeri/WardrobeDesigner">WardrobeDesigner</a>. Имя комнаты и площадь — приём <a href="https://github.com/Kurganov1993/homeRoom">homeRoom</a>. Вид собран на Three.js r170, файл лежит на этом же сайте.</p>
+    </div>
+  </div>
   <p id="probe" hidden></p>
   <script>
     setTimeout(function () {
       var probe = document.getElementById("probe");
       var status = document.getElementById("status");
-      if (probe && !probe.textContent && status) {
-        status.textContent = "Сцена не собралась. Нужны сеть для библиотеки вида и WebGL в браузере.";
+      if (!probe || !status || probe.textContent) return;
+      if (status.textContent.indexOf("Загрузка") === 0) {
+        status.textContent = "Сцена не собралась. Обновите страницу: нужен WebGL.";
       }
     }, 8000);
   </script>
   <script type="importmap">
   {
     "imports": {
-      "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      "three": "./vendor/three.module.js",
+      "three/addons/": "./vendor/"
     }
   }
   </script>

@@ -30,7 +30,15 @@ let measure = [];
 let pointer = null;
 let itemDrag = null;
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+} catch (error) {
+  statusEl.textContent = "Трёхмерный вид не открылся. В этом браузере нет WebGL.";
+  const probe = document.getElementById("probe");
+  if (probe) probe.textContent = "no-webgl";
+  throw error;
+}
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setClearColor(0xf6e7ff, 1);
@@ -1121,6 +1129,7 @@ function frame() {
   if (!window.__build.ready) {
     window.__build.ready = true;
     document.getElementById("probe").textContent = runSelfCheck() + " framed";
+    canvas.parentElement.classList.add("is-ready");
   }
 }
 frame();
