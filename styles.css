@@ -125,6 +125,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
   text-transform: lowercase;
   font-weight: 700;
 }
+.to-build {
+  color: var(--cream);
+  font-weight: 700;
+}
 h1, h2 {
   font-family: "Cormorant Garamond", Georgia, serif;
   font-weight: 500;

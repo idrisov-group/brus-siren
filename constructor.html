@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Конструктор — Сирень</title>
+  <meta name="description" content="Эскиз дома из клеёного бруса на участке: стены, двери, окна, этажи, мебель и шкаф. Это рисунок витрины, не проект.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="constructor.css">
+  <link rel="icon" href="https://cdn-icons-png.flaticon.com/512/833/833300.png">
+</head>
+<body>
+  <a class="skip" href="#tools">К инструментам</a>
+  <header class="top">
+    <a class="word" href="index.html">Сирень</a>
+    <div>
+      <h1>Конструктор</h1>
+      <p class="lede">Участок 16×12 м. Стены ведутся по сетке, как в режиме стройки. Размеры — эскиз витрины, не проект и не расчёт конструкции.</p>
+    </div>
+    <a href="index.html">К главам</a>
+  </header>
+
+  <div class="shell">
+    <div class="tools" id="tools" role="toolbar" aria-label="Инструменты стройки">
+      <button type="button" data-tool="wall" aria-pressed="true">Стена</button>
+      <button type="button" data-tool="door" aria-pressed="false">Дверь</button>
+      <button type="button" data-tool="window" aria-pressed="false">Окно</button>
+      <button type="button" data-tool="furniture" aria-pressed="false">Мебель</button>
+      <button type="button" data-tool="measure" aria-pressed="false">Рулетка</button>
+      <button type="button" data-tool="delete" aria-pressed="false">Снос</button>
+      <button type="button" data-tool="camera" aria-pressed="false">Камера</button>
+      <button type="button" data-act="orbit-l">Вид влево</button>
+      <button type="button" data-act="orbit-r">Вид вправо</button>
+      <button type="button" data-act="zoom-in">Ближе</button>
+      <button type="button" data-act="zoom-out">Дальше</button>
+    </div>
+
+    <div class="stage">
+      <canvas id="view" aria-label="Участок в трёх измерениях"></canvas>
+      <canvas id="plan" width="560" height="420" aria-label="План текущего этажа"></canvas>
+      <p id="status" role="status">Загрузка сцены.</p>
+    </div>
+
+    <aside class="panel" aria-label="Свойства эскиза">
+      <h2>Этаж и дом</h2>
+      <p class="note" id="floor-label">Этаж 1 из 3. Высота стены в рисунке 2,7 м.</p>
+      <div class="row">
+        <button type="button" data-act="floor-down">Этаж ниже</button>
+        <button type="button" data-act="floor-up">Этаж выше</button>
+        <button type="button" data-act="lift">Контур наверх</button>
+      </div>
+      <div class="row">
+        <button type="button" data-act="roof">Крыша</button>
+        <button type="button" data-act="cutaway" aria-pressed="false">Срез стен</button>
+        <button type="button" data-act="undo">Отмена</button>
+        <button type="button" data-act="redo">Повтор</button>
+      </div>
+      <div class="row">
+        <button type="button" data-act="sample">Эскиз Пион</button>
+        <button type="button" data-act="blank">Пустой участок</button>
+      </div>
+      <h2>Мебель</h2>
+      <div class="catalog" id="catalog" role="toolbar" aria-label="Каталог мебели"></div>
+      <div id="inspector"></div>
+      <div class="file-row">
+        <button type="button" data-act="download">Скачать эскиз</button>
+        <label>Открыть файл <input id="upload" type="file" accept="application/json,.json"></label>
+      </div>
+      <p class="note">Тяните стену левой кнопкой или щёлкните дважды, чтобы вести цепочку. Без Shift стена ложится прямо. Shift включает шаг 15°. Правая кнопка крутит вид. Клавиши 1–7 — инструменты, Ctrl+Z — отмена, R — поворот предмета.</p>
+    </aside>
+  </div>
+
+  <footer class="foot">
+    <p>Конструктор витрины «Сирень». Метры на плане — рисунок, по которому сравнивают задумку, а не чертёж для цеха и не расчёт бруса.</p>
+    <p>Порядок привязки стены (угол, стык, шаг 15°, сетка) взят из <a href="https://github.com/ch-bas/threejs-sims-house-builder">threejs-sims-house-builder</a>, MIT, © 2026 Bassem Chagra. Код этой страницы написан отдельно. Знаки и модели The Sims не используются.</p>
+    <p>Дуга двери на плане и рулетка между двумя точками — приём <a href="https://github.com/Sergey70/FlatPlan">FlatPlan</a>. Предмет с шириной, глубиной и высотой в сантиметрах — приём <a href="https://github.com/Hi-Tech-Mechanic/furniture-3d-planner">furniture-3d-planner</a>. Список досок шкафа — приём <a href="https://github.com/f0xeri/WardrobeDesigner">WardrobeDesigner</a>, это эскиз раскроя. Имя комнаты и её площадь — приём <a href="https://github.com/Kurganov1993/homeRoom">homeRoom</a>, без генерации картинок.</p>
+  </footer>
+  <p id="probe" hidden></p>
+  <script>
+    setTimeout(function () {
+      var probe = document.getElementById("probe");
+      var status = document.getElementById("status");
+      if (probe && !probe.textContent && status) {
+        status.textContent = "Сцена не собралась. Нужны сеть для библиотеки вида и WebGL в браузере.";
+      }
+    }, 8000);
+  </script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module" src="constructor.js"></script>
+</body>
+</html>

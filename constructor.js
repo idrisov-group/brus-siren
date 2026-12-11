@@ -1,0 +1,1126 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import {
+  CATALOG, DOOR_H, FLOOR_RISE, HALF_D, HALF_W, LOT_D, LOT_W,
+  WALL_H, WALL_T, WIN_SILL, WIN_TOP,
+  blankState, copyContour, findRooms, localToWorld, openingAt, roomKey,
+  runSelfCheck, sampleState, sanitize, snapFurniture, snapWallEnd, wallConflict,
+  wardrobeCut, yawForLocalXAlong,
+} from "./constructor-core.mjs";
+
+const SAVE_KEY = "siren-house-v1";
+const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const canvas = document.getElementById("view");
+const plan = document.getElementById("plan");
+const planCtx = plan.getContext("2d");
+const statusEl = document.getElementById("status");
+const inspector = document.getElementById("inspector");
+const floorLabel = document.getElementById("floor-label");
+
+const saved = readSave();
+let state = saved || sampleState();
+let undo = [];
+let redo = [];
+let tool = "wall";
+let armed = "wardrobe";
+let selected = null;
+let chain = null;
+let shift = false;
+let measure = [];
+let pointer = null;
+let itemDrag = null;
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0xf6e7ff, 1);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xf6e7ff, 26, 64);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = !reduced;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI / 2 - 0.04;
+controls.minDistance = 4;
+controls.maxDistance = 36;
+controls.mouseButtons.LEFT = -1;
+controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
+controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
+controls.target.set(0, state.floorIndex * FLOOR_RISE + 1.5, 0);
+camera.position.set(16, controls.target.y + 8.5, 18);
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0xfff4fb, 0xc9a0c4, 1.15));
+const sun = new THREE.DirectionalLight(0xfff6ea, 1.35);
+sun.position.set(8, 14, 6);
+scene.add(sun);
+
+const world = new THREE.Group();
+scene.add(world);
+const preview = new THREE.Mesh(
+  new THREE.BoxGeometry(1, WALL_H, WALL_T),
+  new THREE.MeshStandardMaterial({ color: 0xe23e8c, transparent: true, opacity: 0.42, roughness: 0.6 })
+);
+preview.visible = false;
+scene.add(preview);
+const measureLine = new THREE.Line(
+  new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+  new THREE.LineBasicMaterial({ color: 0xe23e8c })
+);
+measureLine.visible = false;
+scene.add(measureLine);
+
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const wallMeshes = [];
+let pickRoot = new THREE.Group();
+
+function readSave() {
+  try { return sanitize(localStorage.getItem(SAVE_KEY)); } catch { return null; }
+}
+
+function persist() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { /* private mode */ }
+}
+
+function remember() {
+  undo.push(JSON.parse(JSON.stringify(state)));
+  if (undo.length > 40) undo.shift();
+  redo = [];
+}
+
+function uid() {
+  state.nextId += 1;
+  return "n" + state.nextId;
+}
+
+function floor() {
+  return state.floors[state.floorIndex];
+}
+
+function setStatus(text) {
+  statusEl.textContent = text;
+}
+
+function roofName() {
+  if (state.roof === "flat") return "плоская";
+  if (state.roof === "none") return "без крыши";
+  return "двускатная";
+}
+
+function refreshChrome() {
+  floorLabel.textContent = "Этаж " + (state.floorIndex + 1) + " из 3. Крыша: " + roofName() + ". Высота стены в рисунке 2,7 м.";
+  document.querySelector("[data-act='cutaway']").setAttribute("aria-pressed", state.cutaway ? "true" : "false");
+  document.querySelector("[data-act='roof']").textContent = "Крыша: " + roofName();
+  for (const button of document.querySelectorAll("[data-tool]")) {
+    button.setAttribute("aria-pressed", button.dataset.tool === tool ? "true" : "false");
+  }
+  for (const button of document.querySelectorAll("[data-kind]")) {
+    button.setAttribute("aria-pressed", button.dataset.kind === armed ? "true" : "false");
+  }
+  controls.mouseButtons.LEFT = tool === "camera" ? THREE.MOUSE.ROTATE : -1;
+}
+
+function publish() {
+  persist();
+  rebuild();
+  drawPlan();
+  renderInspector();
+  refreshChrome();
+}
+
+function disposeObject(object) {
+  object.traverse((child) => {
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) {
+      const list = Array.isArray(child.material) ? child.material : [child.material];
+      for (const material of list) material.dispose();
+    }
+  });
+}
+
+function mat(color, extra) {
+  return new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.72, metalness: 0.02 }, extra));
+}
+
+function tag(object, pick) {
+  object.userData.pick = pick;
+  object.traverse((child) => {
+    if (child !== object && !child.userData.pick) child.userData.pick = pick;
+  });
+  return object;
+}
+
+function addBox(parent, w, h, d, x, y, z, material) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
+function furnitureGroup(item, base) {
+  const group = new THREE.Group();
+  group.position.set(item.x, base, item.z);
+  group.rotation.y = item.yaw;
+  group.userData.itemId = item.id;
+  const honey = mat(0xe7c48a);
+  const plum = mat(0x3a1458);
+  const cream = mat(0xfff8fd);
+  const blush = mat(0xffc2e4);
+  const violet = mat(0x7a4dff);
+  if (item.kind === "table") {
+    addBox(group, item.w, 0.06, item.d, 0, item.h, 0, honey);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) addBox(group, 0.06, item.h, 0.06, sx * (item.w / 2 - 0.08), item.h / 2, sz * (item.d / 2 - 0.08), plum);
+    }
+  } else if (item.kind === "chair") {
+    addBox(group, item.w, 0.05, item.d, 0, 0.46, 0, blush);
+    addBox(group, item.w, 0.4, 0.05, 0, 0.7, item.d / 2 - 0.03, plum);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) addBox(group, 0.04, 0.46, 0.04, sx * (item.w / 2 - 0.05), 0.23, sz * (item.d / 2 - 0.05), plum);
+    }
+  } else if (item.kind === "bed") {
+    addBox(group, item.w, 0.22, item.d * 0.86, 0, 0.28, -0.04, cream);
+    addBox(group, item.w, 0.42, 0.08, 0, 0.4, item.d / 2 - 0.04, plum);
+  } else if (item.kind === "sofa") {
+    addBox(group, item.w, 0.28, item.d, 0, 0.28, 0, violet);
+    addBox(group, item.w, 0.32, 0.1, 0, 0.52, item.d / 2 - 0.05, plum);
+  } else if (item.kind === "lamp") {
+    addBox(group, 0.08, item.h - 0.2, 0.08, 0, (item.h - 0.2) / 2, 0, plum);
+    addBox(group, 0.28, 0.16, 0.28, 0, item.h - 0.1, 0, cream);
+  } else if (item.kind === "plant") {
+    addBox(group, item.w, 0.22, item.d, 0, 0.11, 0, plum);
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), mat(0xc46bd6));
+    crown.position.y = 0.5;
+    group.add(crown);
+  } else {
+    addBox(group, item.w, item.h, item.d, 0, item.h / 2, 0, honey);
+    const leaf = Math.max(1, item.doors || 1);
+    for (let i = 0; i < leaf; i++) {
+      addBox(group, item.w / leaf - 0.04, item.h - 0.12, 0.03, -item.w / 2 + (i + 0.5) * (item.w / leaf), item.h / 2, -item.d / 2 - 0.01, plum);
+    }
+  }
+  const mark = new THREE.Mesh(new THREE.BoxGeometry(item.w * 0.35, 0.03, 0.03), mat(0xe23e8c));
+  mark.position.set(0, Math.min(item.h, 0.9), -item.d / 2 - 0.02);
+  group.add(mark);
+  if (selected && selected.type === "furniture" && selected.id === item.id) {
+    const lines = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(item.w, item.h, item.d)),
+      new THREE.LineBasicMaterial({ color: 0xe23e8c })
+    );
+    lines.position.y = item.h / 2;
+    group.add(lines);
+  }
+  return tag(group, { type: "furniture", id: item.id });
+}
+
+function wallGroup(wall, base) {
+  const group = new THREE.Group();
+  group.position.set(wall.x1, 0, wall.z1);
+  const dx = wall.x2 - wall.x1;
+  const dz = wall.z2 - wall.z1;
+  const len = Math.hypot(dx, dz) || 1;
+  group.rotation.y = yawForLocalXAlong(dx, dz);
+  const ux = dx / len;
+  const uz = dz / len;
+  const spans = [];
+  const holes = [];
+  const openings = (wall.openings || []).slice().sort((a, b) => a.t - b.t);
+  let cursor = 0;
+  for (const opening of openings) {
+    const center = opening.t * len;
+    const a = center - opening.width / 2;
+    const b = center + opening.width / 2;
+    const sill = opening.kind === "door" ? 0 : WIN_SILL;
+    const top = opening.kind === "door" ? DOOR_H : WIN_TOP;
+    if (a - cursor > 0.02) spans.push([cursor, a, 0, WALL_H]);
+    if (sill > 0.02) spans.push([a, b, 0, sill]);
+    if (WALL_H - top > 0.02) spans.push([a, b, top, WALL_H]);
+    holes.push({ opening, a, b, sill, top });
+    cursor = Math.max(cursor, b);
+  }
+  if (len - cursor > 0.02) spans.push([cursor, len, 0, WALL_H]);
+  const wood = mat(0xe7c48a);
+  for (const [a, b, y0, y1] of spans) {
+    const mesh = addBox(group, b - a, y1 - y0, WALL_T, (a + b) / 2, base + (y0 + y1) / 2, 0, wood.clone());
+    mesh.userData.cutaway = true;
+    wallMeshes.push(mesh);
+  }
+  for (const hole of holes) {
+    const hinge = new THREE.Group();
+    hinge.position.set(hole.a, 0, 0);
+    if (hole.opening.kind === "door") {
+      const door = addBox(hinge, hole.opening.width * 0.92, DOOR_H, 0.05, hole.opening.width * 0.46, base + DOOR_H / 2, 0, mat(0x3a1458));
+      door.position.x = hole.opening.width * 0.46;
+      hinge.rotation.y = -0.55;
+    } else {
+      addBox(hinge, hole.opening.width, hole.top - hole.sill, 0.04, hole.opening.width / 2, base + (hole.sill + hole.top) / 2, 0, mat(0xd7c6ff, { transparent: true, opacity: 0.55, roughness: 0.15 }));
+    }
+    group.add(hinge);
+    tag(hinge, { type: "opening", id: hole.opening.id, wallId: wall.id });
+  }
+  tag(group, { type: "wall", id: wall.id, ux, uz });
+  wood.dispose();
+  if (selected && selected.type === "wall" && selected.id === wall.id) {
+    const line = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(len, WALL_H, WALL_T + 0.02)),
+      new THREE.LineBasicMaterial({ color: 0xe23e8c })
+    );
+    line.position.set(len / 2, base + WALL_H / 2, 0);
+    group.add(line);
+  }
+  return group;
+}
+
+function highestFloor() {
+  for (let i = state.floors.length - 1; i >= 0; i--) {
+    if (state.floors[i].walls.length) return i;
+  }
+  return 0;
+}
+
+function boundsOf(walls) {
+  if (!walls.length) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const wall of walls) {
+    minX = Math.min(minX, wall.x1, wall.x2);
+    maxX = Math.max(maxX, wall.x1, wall.x2);
+    minZ = Math.min(minZ, wall.z1, wall.z2);
+    maxZ = Math.max(maxZ, wall.z1, wall.z2);
+  }
+  return { minX, maxX, minZ, maxZ };
+}
+
+function addRoof(parent, bounds, y) {
+  const pad = 0.4;
+  const x0 = bounds.minX - pad;
+  const x1 = bounds.maxX + pad;
+  const z0 = bounds.minZ - pad;
+  const z1 = bounds.maxZ + pad;
+  const roofMat = mat(0x5c2a6e);
+  roofMat.side = THREE.DoubleSide;
+  if (state.roof === "flat") {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.12, z1 - z0), roofMat);
+    mesh.position.set((x0 + x1) / 2, y + 0.08, (z0 + z1) / 2);
+    parent.add(mesh);
+    return;
+  }
+  const ridge = y + 1.25;
+  const positions = [];
+  const push = (a, b, c) => positions.push(...a, ...b, ...c);
+  if ((x1 - x0) >= (z1 - z0)) {
+    const zc = (z0 + z1) / 2;
+    push([x0, y, z0], [x1, y, z0], [x1, ridge, zc]);
+    push([x0, y, z0], [x1, ridge, zc], [x0, ridge, zc]);
+    push([x1, y, z1], [x0, y, z1], [x0, ridge, zc]);
+    push([x1, y, z1], [x0, ridge, zc], [x1, ridge, zc]);
+    push([x0, y, z0], [x0, ridge, zc], [x0, y, z1]);
+    push([x1, y, z1], [x1, ridge, zc], [x1, y, z0]);
+  } else {
+    const xc = (x0 + x1) / 2;
+    push([x0, y, z0], [x0, y, z1], [xc, ridge, z1]);
+    push([x0, y, z0], [xc, ridge, z1], [xc, ridge, z0]);
+    push([x1, y, z1], [x1, y, z0], [xc, ridge, z0]);
+    push([x1, y, z1], [xc, ridge, z0], [xc, ridge, z1]);
+    push([x0, y, z0], [xc, ridge, z0], [x1, y, z0]);
+    push([x1, y, z1], [xc, ridge, z1], [x0, y, z1]);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  parent.add(new THREE.Mesh(geo, roofMat));
+}
+
+function addGrid() {
+  const y = state.floorIndex * FLOOR_RISE + 0.03;
+  const points = [];
+  for (let x = -HALF_W; x <= HALF_W + 0.001; x += 0.5) points.push(x, y, -HALF_D, x, y, HALF_D);
+  for (let z = -HALF_D; z <= HALF_D + 0.001; z += 0.5) points.push(-HALF_W, y, z, HALF_W, y, z);
+  const grid = new THREE.LineSegments(
+    new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(points, 3)),
+    new THREE.LineBasicMaterial({ color: 0xd7b4ea })
+  );
+  world.add(grid);
+  const border = [
+    -HALF_W, y + 0.01, -HALF_D, HALF_W, y + 0.01, -HALF_D,
+    HALF_W, y + 0.01, -HALF_D, HALF_W, y + 0.01, HALF_D,
+    HALF_W, y + 0.01, HALF_D, -HALF_W, y + 0.01, HALF_D,
+    -HALF_W, y + 0.01, HALF_D, -HALF_W, y + 0.01, -HALF_D,
+  ];
+  world.add(new THREE.LineSegments(
+    new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(border, 3)),
+    new THREE.LineBasicMaterial({ color: 0xe23e8c })
+  ));
+}
+
+function rebuild() {
+  disposeObject(world);
+  world.clear();
+  wallMeshes.length = 0;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mat(0xf0d6f5));
+  ground.rotation.x = -Math.PI / 2;
+  ground.material.side = THREE.DoubleSide;
+  world.add(ground);
+  const deck = new THREE.Mesh(new THREE.PlaneGeometry(LOT_W, LOT_D), mat(0xf8e7c9));
+  deck.rotation.x = -Math.PI / 2;
+  deck.position.y = 0.02;
+  deck.material.side = THREE.DoubleSide;
+  world.add(deck);
+  addGrid();
+  const top = highestFloor();
+  for (let index = 0; index <= state.floorIndex; index++) {
+    const level = state.floors[index];
+    const base = index * FLOOR_RISE;
+    const bounds = boundsOf(level.walls);
+    if (bounds) {
+      const slab = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(0.4, bounds.maxX - bounds.minX), 0.08, Math.max(0.4, bounds.maxZ - bounds.minZ)),
+        mat(0xf3d7ea)
+      );
+      slab.position.set((bounds.minX + bounds.maxX) / 2, base + 0.05, (bounds.minZ + bounds.maxZ) / 2);
+      world.add(slab);
+    }
+    for (const wall of level.walls) world.add(wallGroup(wall, base));
+    for (const item of level.furniture) world.add(furnitureGroup(item, base));
+    if (index === top && index === state.floorIndex && bounds && state.roof !== "none") {
+      addRoof(world, bounds, base + WALL_H);
+    }
+  }
+  world.updateMatrixWorld(true);
+  pickRoot = world;
+}
+
+const camPoint = new THREE.Vector3();
+const midPoint = new THREE.Vector3();
+const toTarget = new THREE.Vector3();
+
+function applyCutaway() {
+  const y0 = state.floorIndex * FLOOR_RISE;
+  const inside = Math.abs(camera.position.x) < HALF_W && Math.abs(camera.position.z) < HALF_D
+    && camera.position.y > y0 + 0.5 && camera.position.y < y0 + WALL_H + 0.15;
+  const on = state.cutaway || inside;
+  camPoint.copy(camera.position).sub(controls.target);
+  for (const mesh of wallMeshes) {
+    let fade = false;
+    if (on) {
+      mesh.getWorldPosition(midPoint);
+      toTarget.copy(midPoint).sub(controls.target);
+      const along = camPoint.dot(toTarget);
+      fade = along > 0.4 && along < camPoint.lengthSq();
+    }
+    mesh.material.opacity = fade ? 0.13 : 1;
+    mesh.material.transparent = fade;
+    mesh.material.depthWrite = !fade;
+  }
+}
+
+function planPoint(x, z) {
+  const pad = 18;
+  return {
+    x: pad + ((x + HALF_W) / LOT_W) * (plan.width - pad * 2),
+    y: pad + ((z + HALF_D) / LOT_D) * (plan.height - pad * 2),
+  };
+}
+
+function drawPlan() {
+  const ctx = planCtx;
+  ctx.clearRect(0, 0, plan.width, plan.height);
+  ctx.fillStyle = "#fff8fd";
+  ctx.fillRect(0, 0, plan.width, plan.height);
+  ctx.strokeStyle = "#e7c4ef";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(18, 18, plan.width - 36, plan.height - 36);
+  ctx.font = "22px Manrope, sans-serif";
+  ctx.fillStyle = "#3a1458";
+  ctx.fillText("Этаж " + (state.floorIndex + 1), 28, 48);
+  const level = floor();
+  for (const item of level.furniture) {
+    const corners = [[item.w / 2, item.d / 2], [item.w / 2, -item.d / 2], [-item.w / 2, -item.d / 2], [-item.w / 2, item.d / 2]];
+    ctx.beginPath();
+    corners.forEach(([lx, lz], index) => {
+      const world = localToWorld(item.yaw, lx, lz);
+      const p = planPoint(item.x + world.x, item.z + world.z);
+      if (index === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = item.kind === "wardrobe" ? "#e7c48a" : "#ffc2e4";
+    ctx.fill();
+  }
+  ctx.lineWidth = 6;
+  ctx.lineCap = "square";
+  ctx.strokeStyle = "#3a1458";
+  for (const wall of level.walls) {
+    const len = Math.hypot(wall.x2 - wall.x1, wall.z2 - wall.z1) || 1;
+    const gaps = (wall.openings || []).map((opening) => ({
+      a: opening.t - (opening.width / 2) / len,
+      b: opening.t + (opening.width / 2) / len,
+      opening,
+    })).sort((a, b) => a.a - b.a);
+    let cursor = 0;
+    const drawSpan = (t0, t1) => {
+      if (t1 - t0 < 0.01) return;
+      const a = planPoint(wall.x1 + (wall.x2 - wall.x1) * t0, wall.z1 + (wall.z2 - wall.z1) * t0);
+      const b = planPoint(wall.x1 + (wall.x2 - wall.x1) * t1, wall.z1 + (wall.z2 - wall.z1) * t1);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    };
+    for (const gap of gaps) {
+      drawSpan(cursor, gap.a);
+      if (gap.opening.kind === "door") {
+        const dx = (wall.x2 - wall.x1) / len;
+        const dz = (wall.z2 - wall.z1) / len;
+        const hx = wall.x1 + dx * gap.a * len;
+        const hz = wall.z1 + dz * gap.a * len;
+        ctx.beginPath();
+        ctx.strokeStyle = "#e23e8c";
+        ctx.lineWidth = 2;
+        for (let i = 0; i <= 8; i++) {
+          const angle = (i / 8) * (Math.PI / 2);
+          const rx = dx * Math.cos(angle) - dz * Math.sin(angle);
+          const rz = dx * Math.sin(angle) + dz * Math.cos(angle);
+          const p = planPoint(hx + rx * gap.opening.width, hz + rz * gap.opening.width);
+          if (i === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = "#3a1458";
+        ctx.lineWidth = 6;
+      }
+      cursor = gap.b;
+    }
+    drawSpan(cursor, 1);
+  }
+  const rooms = findRooms(level.walls);
+  ctx.fillStyle = "#3a1458";
+  ctx.font = "20px Manrope, sans-serif";
+  for (const room of rooms) {
+    const p = planPoint(room.cx, room.cz);
+    const name = state.names[roomKey(state.floorIndex, room)] || "Комната";
+    ctx.fillText(name + " " + room.area.toFixed(1) + " м²", p.x - 40, p.y);
+  }
+  if (measure.length === 2) {
+    const a = planPoint(measure[0].x, measure[0].z);
+    const b = planPoint(measure[1].x, measure[1].z);
+    ctx.strokeStyle = "#e23e8c";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  updateMeasureLine();
+}
+
+function updateMeasureLine() {
+  if (measure.length < 2) {
+    measureLine.visible = false;
+    return;
+  }
+  const y = state.floorIndex * FLOOR_RISE + 0.14;
+  measureLine.geometry.setFromPoints([
+    new THREE.Vector3(measure[0].x, y, measure[0].z),
+    new THREE.Vector3(measure[1].x, y, measure[1].z),
+  ]);
+  measureLine.visible = true;
+}
+
+function el(tag, attrs, children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (key === "class") node.className = value;
+    else if (value !== null && value !== undefined) node.setAttribute(key, String(value));
+  }
+  for (const child of children || []) node.append(child && child.nodeType ? child : document.createTextNode(String(child)));
+  return node;
+}
+
+function renderInspector() {
+  inspector.replaceChildren();
+  const level = floor();
+  const rooms = findRooms(level.walls);
+  const roomBox = el("section", {}, [el("h2", {}, ["Комнаты"])]);
+  if (!rooms.length) roomBox.append(el("p", { class: "note" }, ["Замкнутый контур появится, когда стены закроют комнату."]));
+  for (const room of rooms) {
+    const key = roomKey(state.floorIndex, room);
+    const input = el("input", { type: "text", maxlength: "40", value: state.names[key] || "" });
+    input.addEventListener("change", () => {
+      remember();
+      const name = input.value.trim().slice(0, 40);
+      if (name) state.names[key] = name;
+      else delete state.names[key];
+      persist();
+      drawPlan();
+    });
+    roomBox.append(el("label", {}, [room.area.toFixed(1) + " м²", input]));
+  }
+  inspector.append(roomBox);
+
+  const item = level.furniture.find((entry) => selected && selected.type === "furniture" && entry.id === selected.id);
+  const wall = level.walls.find((entry) => selected && selected.type === "wall" && entry.id === selected.id);
+  if (item) {
+    const box = el("section", {}, [el("h2", {}, [CATALOG[item.kind].name])]);
+    const number = (label, value, min, max, step, apply) => {
+      const input = el("input", { type: "number", min, max, step, value });
+      input.addEventListener("change", () => {
+        remember();
+        apply(Number(input.value));
+        publish();
+      });
+      box.append(el("label", {}, [label, input]));
+    };
+    number("Ширина, см", Math.round(item.w * 100), 20, 600, 1, (cm) => { item.w = cm / 100; });
+    number("Глубина, см", Math.round(item.d * 100), 20, 600, 1, (cm) => { item.d = cm / 100; });
+    number("Высота, см", Math.round(item.h * 100), 20, 320, 1, (cm) => { item.h = cm / 100; });
+    if (item.kind === "wardrobe") {
+      number("Полки", item.shelves, 0, 12, 1, (count) => { item.shelves = count; });
+      number("Двери", item.doors, 0, 4, 1, (count) => { item.doors = count; });
+      const table = el("table", { class: "cut" }, [el("tr", {}, [el("th", {}, ["Доска"]), el("th", {}, ["мм"]), el("th", {}, ["шт"])])]);
+      for (const row of wardrobeCut(item.w * 100, item.d * 100, item.h * 100, item.shelves, item.doors)) {
+        table.append(el("tr", {}, [
+          el("td", {}, [row.name]),
+          el("td", {}, [Math.round(row.w * 10) + "×" + Math.round(row.h * 10)]),
+          el("td", {}, [String(row.n)]),
+        ]));
+      }
+      box.append(el("p", { class: "note" }, ["Эскиз раскроя в миллиметрах. Это не карта для цеха."]));
+      box.append(table);
+    }
+    const toWall = el("button", { type: "button" }, ["Придвинуть к стене"]);
+    toWall.addEventListener("click", () => {
+      remember();
+      const snapped = snapFurniture({ ...item, snap: true }, level.walls);
+      item.x = snapped.x;
+      item.z = snapped.z;
+      item.yaw = snapped.yaw;
+      publish();
+    });
+    const remove = el("button", { type: "button" }, ["Убрать предмет"]);
+    remove.addEventListener("click", () => deletePick({ type: "furniture", id: item.id }));
+    box.append(el("div", { class: "row" }, [toWall, remove]));
+    inspector.append(box);
+  } else if (wall) {
+    const len = Math.hypot(wall.x2 - wall.x1, wall.z2 - wall.z1);
+    const box = el("section", {}, [
+      el("h2", {}, ["Стена"]),
+      el("p", { class: "note" }, [len.toFixed(2) + " м, проёмов: " + wall.openings.length]),
+    ]);
+    const remove = el("button", { type: "button" }, ["Убрать стену"]);
+    remove.addEventListener("click", () => deletePick({ type: "wall", id: wall.id }));
+    box.append(remove);
+    inspector.append(box);
+  }
+}
+
+function showPreview(a, b) {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.05) {
+    preview.visible = false;
+    return;
+  }
+  preview.visible = true;
+  preview.scale.set(len, 1, 1);
+  preview.position.set((a.x + b.x) / 2, state.floorIndex * FLOOR_RISE + WALL_H / 2, (a.z + b.z) / 2);
+  preview.rotation.y = yawForLocalXAlong(dx, dz);
+}
+
+function hidePreview() {
+  preview.visible = false;
+}
+
+function setPointer(event) {
+  const rect = canvas.getBoundingClientRect();
+  ndc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  ndc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+function groundAt(event) {
+  setPointer(event);
+  raycaster.setFromCamera(ndc, camera);
+  const dir = raycaster.ray.direction;
+  if (Math.abs(dir.y) < 1e-6) return null;
+  const y = state.floorIndex * FLOOR_RISE;
+  const t = (y - raycaster.ray.origin.y) / dir.y;
+  if (t < 0) return null;
+  return {
+    x: raycaster.ray.origin.x + dir.x * t,
+    z: raycaster.ray.origin.z + dir.z * t,
+  };
+}
+
+function firstHit(event) {
+  setPointer(event);
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(pickRoot.children, true);
+  for (const hit of hits) {
+    let object = hit.object;
+    while (object && !object.userData.pick) object = object.parent;
+    if (object && object.userData.pick) return { pick: object.userData.pick, point: hit.point };
+  }
+  return null;
+}
+
+function tryPlaceWall(a, b) {
+  const draft = { x1: a.x, z1: a.z, x2: b.x, z2: b.z, openings: [] };
+  const problem = wallConflict(draft, floor().walls);
+  if (problem === "short") {
+    setStatus("Слишком короткая стена.");
+    return false;
+  }
+  if (problem === "overlap") {
+    setStatus("Эта стена уже стоит.");
+    return false;
+  }
+  remember();
+  const wall = { id: uid(), x1: a.x, z1: a.z, x2: b.x, z2: b.z, openings: [] };
+  floor().walls.push(wall);
+  selected = { type: "wall", id: wall.id };
+  publish();
+  setStatus("Стена " + Math.hypot(b.x - a.x, b.z - a.z).toFixed(2) + " м.");
+  return true;
+}
+
+function tryOpening(kind, wallId, point) {
+  const wall = floor().walls.find((entry) => entry.id === wallId);
+  if (!wall) {
+    setStatus("Щёлкните по стене.");
+    return;
+  }
+  const opening = openingAt(wall, kind, point);
+  if (!opening) {
+    setStatus(kind === "door" ? "Дверь не встаёт: край стены или другой проём." : "Окно не встаёт: край стены или другой проём.");
+    return;
+  }
+  remember();
+  wall.openings.push({ id: uid(), kind: opening.kind, t: opening.t, width: opening.width });
+  publish();
+  setStatus(kind === "door" ? "Дверь врезана в стену." : "Окно врезано в стену.");
+}
+
+function placeItem(kind, x, z) {
+  const spec = CATALOG[kind];
+  let item = {
+    id: "tmp", kind, x, z, yaw: 0,
+    w: spec.w, d: spec.d, h: spec.h,
+    snap: Boolean(spec.snap), shelves: spec.shelves || 0, doors: spec.doors || 0,
+  };
+  if (item.snap) item = snapFurniture(item, floor().walls);
+  item.x = Math.max(-HALF_W + 0.3, Math.min(HALF_W - 0.3, item.x));
+  item.z = Math.max(-HALF_D + 0.3, Math.min(HALF_D - 0.3, item.z));
+  remember();
+  item.id = uid();
+  floor().furniture.push(item);
+  selected = { type: "furniture", id: item.id };
+  publish();
+  setStatus(spec.name + " стоит на этаже.");
+}
+
+function deletePick(pick) {
+  if (!pick) {
+    setStatus("Нечего сносить.");
+    return;
+  }
+  remember();
+  if (pick.type === "opening") {
+    const wall = floor().walls.find((entry) => entry.id === pick.wallId);
+    if (wall) wall.openings = wall.openings.filter((opening) => opening.id !== pick.id);
+  } else if (pick.type === "furniture") {
+    floor().furniture = floor().furniture.filter((item) => item.id !== pick.id);
+  } else if (pick.type === "wall") {
+    floor().walls = floor().walls.filter((wall) => wall.id !== pick.id);
+  }
+  selected = null;
+  publish();
+  setStatus("Снесено. Отмена вернёт.");
+}
+
+function replaceState(next, message) {
+  remember();
+  state = next;
+  selected = null;
+  chain = null;
+  measure = [];
+  publish();
+  focusFloor(true);
+  setStatus(message);
+}
+
+function undoOnce() {
+  if (!undo.length) return;
+  redo.push(JSON.parse(JSON.stringify(state)));
+  state = undo.pop();
+  selected = null;
+  chain = null;
+  publish();
+  focusFloor(true);
+  setStatus("Отменено.");
+}
+
+function redoOnce() {
+  if (!redo.length) return;
+  undo.push(JSON.parse(JSON.stringify(state)));
+  state = redo.pop();
+  selected = null;
+  publish();
+  focusFloor(true);
+  setStatus("Повторено.");
+}
+
+function focusFloor(force) {
+  const y = state.floorIndex * FLOOR_RISE + 1.5;
+  if (!force && Math.abs(controls.target.y - y) < 0.001) return;
+  const dy = y - controls.target.y;
+  controls.target.y = y;
+  camera.position.y += dy;
+  controls.update();
+}
+
+function orbitYaw(delta) {
+  const offset = camera.position.clone().sub(controls.target);
+  offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), delta);
+  camera.position.copy(controls.target).add(offset);
+  camera.lookAt(controls.target);
+  controls.update();
+}
+
+function dolly(factor) {
+  const offset = camera.position.clone().sub(controls.target);
+  const next = offset.length() * factor;
+  if (next < 4 || next > 36) return;
+  camera.position.copy(controls.target).add(offset.multiplyScalar(factor));
+  controls.update();
+}
+
+function setTool(next) {
+  tool = next;
+  chain = null;
+  hidePreview();
+  refreshChrome();
+  const names = { wall: "Стена", door: "Дверь", window: "Окно", furniture: "Мебель", measure: "Рулетка", delete: "Снос", camera: "Камера" };
+  setStatus(names[next] + ".");
+}
+
+function onPointerDown(event) {
+  if (event.button !== 0 || tool === "camera") return;
+  event.preventDefault();
+  const ground = groundAt(event);
+  const hit = firstHit(event);
+  pointer = {
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    ground,
+    hit,
+    moved: false,
+    anchor: null,
+  };
+  if (tool === "furniture" && hit && hit.pick.type === "furniture" && ground) {
+    const item = floor().furniture.find((entry) => entry.id === hit.pick.id);
+    if (item) {
+      selected = { type: "furniture", id: item.id };
+      itemDrag = { id: item.id, dx: item.x - ground.x, dz: item.z - ground.z, remembered: false };
+      renderInspector();
+    }
+  } else itemDrag = null;
+}
+
+function onPointerMove(event) {
+  if (!pointer || event.pointerId !== pointer.id) {
+    if (tool === "wall" && chain && !pointer) {
+      const ground = groundAt(event);
+      if (!ground) return;
+      const end = snapWallEnd(ground, floor().walls, chain, HALF_W, HALF_D, false, shift).point;
+      showPreview(chain, end);
+    }
+    return;
+  }
+  if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < 5) return;
+  pointer.moved = true;
+  const ground = groundAt(event);
+  if (!ground) return;
+  if (tool === "wall") {
+    if (!pointer.anchor) pointer.anchor = chain ? { ...chain } : snapWallEnd(pointer.ground || ground, floor().walls, null).point;
+    const end = snapWallEnd(ground, floor().walls, pointer.anchor, HALF_W, HALF_D, false, shift).point;
+    showPreview(pointer.anchor, end);
+    setStatus("Стена " + Math.hypot(end.x - pointer.anchor.x, end.z - pointer.anchor.z).toFixed(2) + " м.");
+  } else if (itemDrag && tool === "furniture") {
+    const item = floor().furniture.find((entry) => entry.id === itemDrag.id);
+    if (!item) return;
+    if (!itemDrag.remembered) {
+      remember();
+      itemDrag.remembered = true;
+    }
+    item.x = Math.max(-HALF_W + 0.3, Math.min(HALF_W - 0.3, ground.x + itemDrag.dx));
+    item.z = Math.max(-HALF_D + 0.3, Math.min(HALF_D - 0.3, ground.z + itemDrag.dz));
+    const base = state.floorIndex * FLOOR_RISE;
+    world.traverse((child) => {
+      if (child.userData.itemId === item.id) child.position.set(item.x, base, item.z);
+    });
+  }
+}
+
+function onPointerUp(event) {
+  if (!pointer || event.pointerId !== pointer.id) return;
+  const snapshot = pointer;
+  pointer = null;
+  hidePreview();
+  const ground = groundAt(event) || snapshot.ground;
+  if (tool === "wall" && ground) {
+    if (snapshot.moved && snapshot.anchor) {
+      const end = snapWallEnd(ground, floor().walls, snapshot.anchor, HALF_W, HALF_D, false, shift).point;
+      tryPlaceWall(snapshot.anchor, end);
+      chain = null;
+    } else {
+      const end = snapWallEnd(ground, floor().walls, chain, HALF_W, HALF_D, false, shift).point;
+      if (!chain) {
+        chain = end;
+        setStatus("Начало стены. Второй щелчок продолжает, короткий щелчок заканчивает.");
+      } else if (Math.hypot(end.x - chain.x, end.z - chain.z) < 0.45) {
+        chain = null;
+        setStatus("Цепочка закончена.");
+      } else if (tryPlaceWall(chain, end)) chain = end;
+    }
+    return;
+  }
+  if ((tool === "door" || tool === "window") && snapshot.hit && (snapshot.hit.pick.type === "wall" || snapshot.hit.pick.type === "opening")) {
+    const wallId = snapshot.hit.pick.type === "wall" ? snapshot.hit.pick.id : snapshot.hit.pick.wallId;
+    tryOpening(tool, wallId, snapshot.hit.point);
+    return;
+  }
+  if (tool === "door" || tool === "window") {
+    setStatus("Щёлкните по стене, не по полу.");
+    return;
+  }
+  if (tool === "measure" && ground && !snapshot.moved) {
+    measure.push(snapWallEnd(ground, floor().walls, null).point);
+    if (measure.length > 2) measure = [measure[measure.length - 1]];
+    drawPlan();
+    if (measure.length === 2) {
+      const dist = Math.hypot(measure[1].x - measure[0].x, measure[1].z - measure[0].z);
+      setStatus("Рулетка: " + dist.toFixed(2) + " м (" + Math.round(dist * 100) + " см).");
+    } else setStatus("Вторая точка рулетки.");
+    return;
+  }
+  if (tool === "delete" && snapshot.hit && !snapshot.moved) {
+    deletePick(snapshot.hit.pick);
+    return;
+  }
+  if (tool === "furniture") {
+    if (itemDrag && itemDrag.remembered) {
+      const item = floor().furniture.find((entry) => entry.id === itemDrag.id);
+      if (item && item.snap) {
+        const snapped = snapFurniture(item, floor().walls);
+        item.x = snapped.x;
+        item.z = snapped.z;
+        item.yaw = snapped.yaw;
+      }
+      itemDrag = null;
+      publish();
+      setStatus("Предмет сдвинут.");
+      return;
+    }
+    itemDrag = null;
+    if (!snapshot.moved && ground && !(snapshot.hit && snapshot.hit.pick.type === "furniture")) placeItem(armed, ground.x, ground.z);
+    else if (snapshot.hit && snapshot.hit.pick.type === "furniture") {
+      selected = { type: "furniture", id: snapshot.hit.pick.id };
+      rebuild();
+      drawPlan();
+      renderInspector();
+    }
+  }
+}
+
+function resize() {
+  const width = canvas.clientWidth || canvas.parentElement.clientWidth;
+  const height = canvas.clientHeight || canvas.parentElement.clientHeight;
+  renderer.setSize(width, height, false);
+  camera.aspect = width / Math.max(1, height);
+  camera.updateProjectionMatrix();
+}
+
+function worldToClient(x, z) {
+  const vector = new THREE.Vector3(x, state.floorIndex * FLOOR_RISE, z);
+  vector.project(camera);
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: rect.left + (vector.x * 0.5 + 0.5) * rect.width,
+    y: rect.top + (-vector.y * 0.5 + 0.5) * rect.height,
+  };
+}
+
+function bootCatalog() {
+  const catalog = document.getElementById("catalog");
+  for (const [kind, spec] of Object.entries(CATALOG)) {
+    const button = el("button", { type: "button", "data-kind": kind }, [spec.name]);
+    button.addEventListener("click", () => {
+      armed = kind;
+      setTool("furniture");
+      setStatus(spec.name + ". Щёлкните по полу.");
+    });
+    catalog.append(button);
+  }
+}
+
+document.querySelectorAll("[data-tool]").forEach((button) => {
+  button.addEventListener("click", () => setTool(button.dataset.tool));
+});
+
+document.body.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-act]");
+  if (!button) return;
+  const act = button.dataset.act;
+  if (act === "undo") undoOnce();
+  if (act === "redo") redoOnce();
+  if (act === "orbit-l") orbitYaw(0.25);
+  if (act === "orbit-r") orbitYaw(-0.25);
+  if (act === "zoom-in") dolly(0.82);
+  if (act === "zoom-out") dolly(1.22);
+  if (act === "floor-down" && state.floorIndex > 0) {
+    state.floorIndex -= 1;
+    focusFloor(true);
+    publish();
+  }
+  if (act === "floor-up" && state.floorIndex < 2) {
+    state.floorIndex += 1;
+    focusFloor(true);
+    publish();
+  }
+  if (act === "lift") {
+    if (state.floorIndex >= 2) setStatus("Выше третьего этажа эскиз не поднимается.");
+    else if (!floor().walls.length) setStatus("На этом этаже нет стен.");
+    else {
+      const source = floor().walls;
+      remember();
+      state.floorIndex += 1;
+      state.floors[state.floorIndex].walls = copyContour(source, state);
+      publish();
+      focusFloor(true);
+      setStatus("Контур скопирован на этаж " + (state.floorIndex + 1) + ".");
+    }
+  }
+  if (act === "roof") {
+    remember();
+    state.roof = state.roof === "gable" ? "flat" : state.roof === "flat" ? "none" : "gable";
+    publish();
+  }
+  if (act === "cutaway") {
+    state.cutaway = !state.cutaway;
+    persist();
+    refreshChrome();
+    setStatus(state.cutaway ? "Ближние стены срезаны." : "Стены снова целые.");
+  }
+  if (act === "sample") replaceState(sampleState(), "Эскиз Пион. Две комнаты, дверь и окна.");
+  if (act === "blank") replaceState(blankState(), "Участок пуст. Отмена вернёт прежний эскиз.");
+  if (act === "download") {
+    const blob = new Blob([JSON.stringify(state)], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "siren-house.json";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+});
+
+document.getElementById("upload").addEventListener("change", async (event) => {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  const next = sanitize(await file.text());
+  if (!next) {
+    setStatus("Файл не похож на эскиз этой страницы.");
+    return;
+  }
+  replaceState(next, "Эскиз открыт из файла.");
+});
+
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Shift") shift = true;
+  if (event.target.matches("input, textarea, select")) return;
+  const map = { Digit1: "wall", Digit2: "door", Digit3: "window", Digit4: "furniture", Digit5: "measure", Digit6: "delete", Digit7: "camera" };
+  if (map[event.code]) setTool(map[event.code]);
+  if ((event.metaKey || event.ctrlKey) && event.code === "KeyZ") {
+    event.preventDefault();
+    if (event.shiftKey) redoOnce();
+    else undoOnce();
+  }
+  if ((event.metaKey || event.ctrlKey) && event.code === "KeyY") {
+    event.preventDefault();
+    redoOnce();
+  }
+  if (event.code === "KeyR") {
+    const item = floor().furniture.find((entry) => selected && selected.type === "furniture" && entry.id === selected.id);
+    if (!item) return;
+    remember();
+    item.yaw = Math.atan2(Math.sin(item.yaw + Math.PI / 2), Math.cos(item.yaw + Math.PI / 2));
+    publish();
+  }
+  if (event.code === "Escape") {
+    chain = null;
+    hidePreview();
+    setStatus("Построение остановлено.");
+  }
+  if ((event.code === "Backspace" || event.code === "Delete") && selected) {
+    event.preventDefault();
+    deletePick(selected.type === "opening" ? selected : selected);
+  }
+  if (event.code === "BracketLeft" && state.floorIndex > 0) {
+    state.floorIndex -= 1;
+    focusFloor(true);
+    publish();
+  }
+  if (event.code === "BracketRight" && state.floorIndex < 2) {
+    state.floorIndex += 1;
+    focusFloor(true);
+    publish();
+  }
+});
+window.addEventListener("keyup", (event) => { if (event.key === "Shift") shift = false; });
+window.addEventListener("blur", () => { shift = false; });
+canvas.addEventListener("pointerdown", onPointerDown);
+canvas.addEventListener("pointermove", onPointerMove);
+canvas.addEventListener("pointerup", onPointerUp);
+canvas.addEventListener("pointercancel", onPointerUp);
+canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+window.addEventListener("resize", resize);
+
+bootCatalog();
+new ResizeObserver(() => resize()).observe(canvas.parentElement);
+resize();
+publish();
+setStatus(saved ? "Открыт эскиз, сохранённый в этом браузере." : "Эскиз Пион. Тяните стену или поставьте дверь щелчком по стене.");
+
+window.__build = {
+  ready: false,
+  report: runSelfCheck(),
+  worldToClient,
+  rooms: () => findRooms(floor().walls).map((room) => ({
+    area: room.area,
+    name: state.names[roomKey(state.floorIndex, room)] || "",
+  })),
+  counts: () => ({
+    walls: floor().walls.length,
+    openings: floor().walls.reduce((sum, wall) => sum + wall.openings.length, 0),
+    furniture: floor().furniture.length,
+  }),
+  walls: () => floor().walls.map((wall) => [wall.x1, wall.z1, wall.x2, wall.z2]),
+};
+
+function frame() {
+  requestAnimationFrame(frame);
+  controls.update();
+  applyCutaway();
+  renderer.render(scene, camera);
+  if (!window.__build.ready) {
+    window.__build.ready = true;
+    document.getElementById("probe").textContent = runSelfCheck() + " framed";
+  }
+}
+frame();
