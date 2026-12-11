@@ -1,18 +1,12 @@
-const partNames = [
-  "./three.part-0.js",
-  "./three.part-1.js",
-  "./three.part-2.js",
-  "./three.part-3.js",
-  "./three.part-4.js",
-  "./three.part-5.js",
-  "./three.part-6.js",
-  "./three.part-7.js",
-];
-const pieces = await Promise.all(partNames.map(async (name) => {
-  const response = await fetch(new URL(name, import.meta.url));
-  if (!response.ok) throw new Error("Библиотека сцены не открылась.");
-  return response.text();
-}));
+import "./three.part-0.js";
+import "./three.part-1.js";
+import "./three.part-2.js";
+import "./three.part-3.js";
+import "./three.part-4.js";
+import "./three.part-5.js";
+import "./three.part-6.js";
+import "./three.part-7.js";
+const pieces=globalThis.sirenParts;
 const moduleUrl = URL.createObjectURL(new Blob(pieces, { type: "text/javascript" }));
 const ns = await import(moduleUrl);
 export const ACESFilmicToneMapping = ns.ACESFilmicToneMapping;
