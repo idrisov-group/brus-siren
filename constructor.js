@@ -1,10 +1,11 @@
+import { symbols } from "./icons.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
   CATALOG, DOOR_H, FLOOR_RISE, HALF_D, HALF_W, LOT_D, LOT_W,
   WALL_H, WALL_T, WIN_SILL, WIN_TOP,
   blankState, copyContour, findRooms, localToWorld, openingAt, roomKey,
-  runSelfCheck, sampleState, sanitize, snapFurniture, snapWallEnd, wallConflict,
+  runSelfCheck, presetState, sanitize, snapFurniture, snapWallEnd, wallConflict,
   wardrobeCut, yawForLocalXAlong,
 } from "./constructor-core.mjs";
 // Библиотеки мебели. Импорт и вызов ниже нужны, чтобы каталог пережил чужую правку конструктора.
@@ -12,7 +13,13 @@ import { attachLibraryModel, mountInteriorLibraries, registerInteriorCatalog } f
 
 registerInteriorCatalog(CATALOG);
 
-const SAVE_KEY = "siren-house-v1";
+const models = {fog:"Туман",peony:"Пион",ink:"Чернила"};
+const model = new URLSearchParams(location.search).get("model");
+const key = Object.hasOwn(models,model) ? model : "peony";
+const SAVE_KEY = "siren-house-v1"+(key==="peony"?"":"-"+key);
+const resetButton = document.querySelector('[data-act="sample"]');
+resetButton.title = "Вернуть эскиз «"+models[key]+"»";
+resetButton.querySelector("span").textContent = models[key];
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const canvas = document.getElementById("view");
 const plan = document.getElementById("plan");
@@ -22,7 +29,7 @@ const inspector = document.getElementById("inspector");
 const floorLabel = document.getElementById("floor-label");
 
 const saved = readSave();
-let state = saved || sampleState();
+let state = saved || presetState(key);
 let undo = [];
 let redo = [];
 let tool = "wall";
@@ -34,14 +41,52 @@ let measure = [];
 let pointer = null;
 let itemDrag = null;
 
-let renderer;
+let renderer, flat = false, flatPreview;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-} catch (error) {
-  statusEl.textContent = "Трёхмерный вид не открылся. В этом браузере нет WebGL.";
-  const probe = document.getElementById("probe");
-  if (probe) probe.textContent = "no-webgl";
-  throw error;
+} catch {
+  flat = true;
+  document.body.classList.add("flat");
+  const display=document.createElement("canvas");
+  display.setAttribute("aria-hidden","true");
+  canvas.parentElement.prepend(display);
+  const ctx=display.getContext("2d");
+  renderer = {
+    shadowMap:{}, setPixelRatio(){}, setClearColor(){},
+    setSize(w,h){ display.width=w; display.height=h; },
+    render(){
+      const {left,top,scale}=planBox();
+      ctx.clearRect(0,0,display.width,display.height);
+      ctx.drawImage(plan,left,top,plan.width*scale,plan.height*scale);
+      if(flatPreview){
+        const [a,b]=flatPreview.map(p=>planPoint(p.x,p.z));
+        ctx.strokeStyle="#da307a"; ctx.lineWidth=4;
+        ctx.beginPath();ctx.moveTo(left+a.x*scale,top+a.y*scale);
+        ctx.lineTo(left+b.x*scale,top+b.y*scale);ctx.stroke();
+      }
+    }
+  };
+}
+function planBox(){
+  const scale=Math.min(canvas.clientWidth/plan.width,Math.max(1,canvas.clientHeight-108)/plan.height);
+  return {scale,left:(canvas.clientWidth-plan.width*scale)/2,top:50+(canvas.clientHeight-108-plan.height*scale)/2};
+}
+function planHit(point){
+  if(tool==="furniture" || tool==="delete"){
+    for(const item of floor().furniture.slice().reverse()){
+      const p=localToWorld(-item.yaw,point.x-item.x,point.z-item.z);
+      if(Math.abs(p.x)<=item.w/2 && Math.abs(p.z)<=item.d/2)
+        return {point,pick:{type:"furniture",id:item.id}};
+    }
+  }
+  for(const wall of floor().walls){
+    const dx=wall.x2-wall.x1, dz=wall.z2-wall.z1, len=Math.hypot(dx,dz);
+    const t=Math.max(0,Math.min(1,((point.x-wall.x1)*dx+(point.z-wall.z1)*dz)/(len*len)));
+    if(Math.hypot(point.x-wall.x1-t*dx,point.z-wall.z1-t*dz)>.28) continue;
+    const gap=wall.openings.find(o=>Math.abs(o.t-t)*len<=o.width/2);
+    return {point,pick:gap?{type:"opening",wallId:wall.id,id:gap.id}:{type:"wall",id:wall.id}};
+  }
+  return null;
 }
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -60,13 +105,25 @@ controls.mouseButtons.LEFT = -1;
 controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
 controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
 controls.target.set(0, state.floorIndex * FLOOR_RISE + 1.5, 0);
-camera.position.set(16, controls.target.y + 8.5, 18);
+function frameHouse() {
+  const distance = Math.min(36, Math.max(key==="fog"?26:21, (key==="fog"?23:19) / Math.max(0.52, canvas.clientWidth / canvas.clientHeight)));
+  camera.position.set(0.38, 0.71, 0.59).normalize().multiplyScalar(distance).add(controls.target);
+  controls.update();
+}
+frameHouse();
 controls.update();
 
 scene.add(new THREE.HemisphereLight(0xfff4fb, 0xc9a0c4, 1.15));
 const sun = new THREE.DirectionalLight(0xfff6ea, 1.35);
 sun.position.set(8, 14, 6);
 scene.add(sun);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera, {left:-14,right:14,top:14,bottom:-14});
+sun.shadow.normalBias = 0.025;
+sun.shadow.bias = -0.0004;
 
 const world = new THREE.Group();
 scene.add(world);
@@ -112,7 +169,7 @@ function floor() {
 }
 
 function setStatus(text) {
-  statusEl.textContent = text;
+  statusEl.textContent = (flat?"План 2D · ":"")+text;
 }
 
 function roofName() {
@@ -122,19 +179,30 @@ function roofName() {
 }
 
 function refreshChrome() {
-  floorLabel.textContent = "Этаж " + (state.floorIndex + 1) + " из 3. Крыша: " + roofName() + ". Высота стены в рисунке 2,7 м.";
+  floorLabel.textContent = "Этаж " + (state.floorIndex + 1) + " из 3";
+  const area = findRooms(floor().walls).reduce((sum,room) => sum + room.area, 0);
+  document.getElementById("area").textContent = area.toLocaleString("ru-RU",{maximumFractionDigits:1})+" м²";
+  document.querySelector("[data-act='undo']").disabled = !undo.length;
+  document.querySelector("[data-act='redo']").disabled = !redo.length;
+  document.querySelector("[data-act='floor-down']").disabled = !state.floorIndex;
+  document.querySelector("[data-act='floor-up']").disabled = state.floorIndex === 2;
+  document.querySelector(".panel").classList.toggle("show-items",tool === "furniture");
   document.querySelector("[data-act='cutaway']").setAttribute("aria-pressed", state.cutaway ? "true" : "false");
-  document.querySelector("[data-act='roof']").textContent = "Крыша: " + roofName();
+  document.querySelector("[data-act='roof'] span").textContent = "Крыша: " + roofName();
   for (const button of document.querySelectorAll("[data-tool]")) {
     button.setAttribute("aria-pressed", button.dataset.tool === tool ? "true" : "false");
   }
   for (const button of document.querySelectorAll("[data-kind]")) {
-    button.setAttribute("aria-pressed", button.dataset.kind === armed ? "true" : "false");
+    button.setAttribute("aria-pressed", tool === "furniture" && button.dataset.kind === armed ? "true" : "false");
   }
+  controls.touches.ONE = tool === "camera" ? THREE.TOUCH.ROTATE : -1;
   controls.mouseButtons.LEFT = tool === "camera" ? THREE.MOUSE.ROTATE : -1;
 }
 
 function publish() {
+  const total=state.floors.flatMap(level=>findRooms(level.walls));
+  const params=new URLSearchParams({model:key,rooms:total.length,area:total.reduce((sum,r)=>sum+r.area,0).toFixed(1)});
+  document.querySelector(".request").href="index.html?"+params+"#pismo";
   persist();
   rebuild();
   drawPlan();
@@ -168,6 +236,8 @@ function tag(object, pick) {
 function addBox(parent, w, h, d, x, y, z, material) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
   mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   parent.add(mesh);
   return mesh;
 }
@@ -193,11 +263,12 @@ function furnitureGroup(item, base) {
     }
     return tag(group, { type: "furniture", id: item.id });
   }
-  const honey = mat(0xe7c48a);
-  const plum = mat(0x3a1458);
+
+  const honey = mat(0xeec49a);
+  const plum = mat(0x724569);
   const cream = mat(0xfff8fd);
   const blush = mat(0xffc2e4);
-  const violet = mat(0x7a4dff);
+  const violet = mat(0xcb82a4);
   if (item.kind === "table") {
     addBox(group, item.w, 0.06, item.d, 0, item.h, 0, honey);
     for (const sx of [-1, 1]) {
@@ -220,7 +291,7 @@ function furnitureGroup(item, base) {
     addBox(group, 0.28, 0.16, 0.28, 0, item.h - 0.1, 0, cream);
   } else if (item.kind === "plant") {
     addBox(group, item.w, 0.22, item.d, 0, 0.11, 0, plum);
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), mat(0xc46bd6));
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), mat(0x47896f));
     crown.position.y = 0.5;
     group.add(crown);
   } else {
@@ -230,9 +301,13 @@ function furnitureGroup(item, base) {
       addBox(group, item.w / leaf - 0.04, item.h - 0.12, 0.03, -item.w / 2 + (i + 0.5) * (item.w / leaf), item.h / 2, -item.d / 2 - 0.01, plum);
     }
   }
-  const mark = new THREE.Mesh(new THREE.BoxGeometry(item.w * 0.35, 0.03, 0.03), mat(0xe23e8c));
-  mark.position.set(0, Math.min(item.h, 0.9), -item.d / 2 - 0.02);
-  group.add(mark);
+  if (item.kind === "bed" || item.kind === "sofa") {
+    for (const side of [-1, 1]) {
+      addBox(group, item.w*.38, .14, item.d*.28, side*item.w*.22, .49, item.d*.26, cream);
+      if (item.kind === "sofa") addBox(group,.14,.4,item.d,side*(item.w-.14)/2,.37,0,blush);
+    }
+    if (item.kind === "bed") addBox(group,item.w+.03,.08,item.d*.54,0,.42,-item.d*.17,blush);
+  }
   if (selected && selected.type === "furniture" && selected.id === item.id) {
     const lines = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(item.w, item.h, item.d)),
@@ -270,7 +345,7 @@ function wallGroup(wall, base) {
     cursor = Math.max(cursor, b);
   }
   if (len - cursor > 0.02) spans.push([cursor, len, 0, WALL_H]);
-  const wood = mat(0xe7c48a);
+  const wood = mat(0xeec49a);
   for (const [a, b, y0, y1] of spans) {
     const mesh = addBox(group, b - a, y1 - y0, WALL_T, (a + b) / 2, base + (y0 + y1) / 2, 0, wood.clone());
     mesh.userData.cutaway = true;
@@ -280,7 +355,7 @@ function wallGroup(wall, base) {
     const hinge = new THREE.Group();
     hinge.position.set(hole.a, 0, 0);
     if (hole.opening.kind === "door") {
-      const door = addBox(hinge, hole.opening.width * 0.92, DOOR_H, 0.05, hole.opening.width * 0.46, base + DOOR_H / 2, 0, mat(0x3a1458));
+      const door = addBox(hinge, hole.opening.width * 0.92, DOOR_H, 0.05, hole.opening.width * 0.46, base + DOOR_H / 2, 0, mat(0x724569));
       door.position.x = hole.opening.width * 0.46;
       hinge.rotation.y = -0.55;
     } else {
@@ -330,12 +405,14 @@ function addRoof(parent, bounds, y) {
   const x1 = bounds.maxX + pad;
   const z0 = bounds.minZ - pad;
   const z1 = bounds.maxZ + pad;
-  const roofMat = mat(0x5c2a6e);
+  const roofMat = mat(0x994671);
   roofMat.side = THREE.DoubleSide;
   if (state.roof === "flat") {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.12, z1 - z0), roofMat);
     mesh.position.set((x0 + x1) / 2, y + 0.08, (z0 + z1) / 2);
-    parent.add(mesh);
+    mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
     return;
   }
   const ridge = y + 1.25;
@@ -371,7 +448,7 @@ function addGrid() {
   for (let z = -HALF_D; z <= HALF_D + 0.001; z += 0.5) points.push(-HALF_W, y, z, HALF_W, y, z);
   const grid = new THREE.LineSegments(
     new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(points, 3)),
-    new THREE.LineBasicMaterial({ color: 0xd7b4ea })
+    new THREE.LineBasicMaterial({ color: 0x96b6ab })
   );
   world.add(grid);
   const border = [
@@ -390,14 +467,16 @@ function rebuild() {
   disposeObject(world);
   world.clear();
   wallMeshes.length = 0;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mat(0xf0d6f5));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mat(0xe6dfee));
   ground.rotation.x = -Math.PI / 2;
   ground.material.side = THREE.DoubleSide;
   world.add(ground);
-  const deck = new THREE.Mesh(new THREE.PlaneGeometry(LOT_W, LOT_D), mat(0xf8e7c9));
+  ground.receiveShadow = true;
+  const deck = new THREE.Mesh(new THREE.PlaneGeometry(LOT_W, LOT_D), mat(0xc4ded2));
   deck.rotation.x = -Math.PI / 2;
   deck.position.y = 0.02;
   deck.material.side = THREE.DoubleSide;
+  deck.receiveShadow = true;
   world.add(deck);
   addGrid();
   const top = highestFloor();
@@ -408,9 +487,10 @@ function rebuild() {
     if (bounds) {
       const slab = new THREE.Mesh(
         new THREE.BoxGeometry(Math.max(0.4, bounds.maxX - bounds.minX), 0.08, Math.max(0.4, bounds.maxZ - bounds.minZ)),
-        mat(0xf3d7ea)
+        mat(0xf2d1af)
       );
       slab.position.set((bounds.minX + bounds.maxX) / 2, base + 0.05, (bounds.minZ + bounds.maxZ) / 2);
+      slab.receiveShadow = true;
       world.add(slab);
     }
     for (const wall of level.walls) world.add(wallGroup(wall, base));
@@ -631,8 +711,17 @@ function renderInspector() {
       publish();
     });
     const remove = el("button", { type: "button" }, ["Убрать предмет"]);
+    remove.insertAdjacentHTML("afterbegin",symbols.trash);
     remove.addEventListener("click", () => deletePick({ type: "furniture", id: item.id }));
-    box.append(el("div", { class: "row" }, [toWall, remove]));
+    const turn = el("button", {type:"button"}, ["Повернуть"]);
+    turn.insertAdjacentHTML("afterbegin",symbols.rotate);
+    turn.addEventListener("click", () => {
+      remember();
+      item.yaw = (item.yaw + Math.PI/2) % (2*Math.PI);
+      publish();
+    });
+    toWall.insertAdjacentHTML("afterbegin",symbols.wardrobe);
+    box.append(el("div", { class: "row" }, [turn,toWall,remove]));
     inspector.append(box);
   } else if (wall) {
     const len = Math.hypot(wall.x2 - wall.x1, wall.z2 - wall.z1);
@@ -641,6 +730,7 @@ function renderInspector() {
       el("p", { class: "note" }, [len.toFixed(2) + " м, проёмов: " + wall.openings.length]),
     ]);
     const remove = el("button", { type: "button" }, ["Убрать стену"]);
+    remove.insertAdjacentHTML("afterbegin",symbols.trash);
     remove.addEventListener("click", () => deletePick({ type: "wall", id: wall.id }));
     box.append(remove);
     inspector.append(box);
@@ -648,6 +738,7 @@ function renderInspector() {
 }
 
 function showPreview(a, b) {
+  if(flat) flatPreview=[a,b];
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const len = Math.hypot(dx, dz);
@@ -662,6 +753,7 @@ function showPreview(a, b) {
 }
 
 function hidePreview() {
+  flatPreview=null;
   preview.visible = false;
 }
 
@@ -672,6 +764,11 @@ function setPointer(event) {
 }
 
 function groundAt(event) {
+  if(flat){
+    const rect=canvas.getBoundingClientRect(), box=planBox();
+    return {x:((event.clientX-rect.left-box.left)/box.scale-18)*LOT_W/(plan.width-36)-HALF_W,
+            z:((event.clientY-rect.top-box.top)/box.scale-18)*LOT_D/(plan.height-36)-HALF_D};
+  }
   setPointer(event);
   raycaster.setFromCamera(ndc, camera);
   const dir = raycaster.ray.direction;
@@ -686,6 +783,7 @@ function groundAt(event) {
 }
 
 function firstHit(event) {
+  if(flat) return planHit(groundAt(event));
   setPointer(event);
   raycaster.setFromCamera(ndc, camera);
   const hits = raycaster.intersectObjects(pickRoot.children, true);
@@ -791,7 +889,7 @@ function undoOnce() {
   chain = null;
   publish();
   focusFloor(true);
-  setStatus("Отменено.");
+  setStatus("Шаг назад.");
 }
 
 function redoOnce() {
@@ -801,7 +899,7 @@ function redoOnce() {
   selected = null;
   publish();
   focusFloor(true);
-  setStatus("Повторено.");
+  setStatus("Шаг вперёд.");
 }
 
 function focusFloor(force) {
@@ -830,6 +928,8 @@ function dolly(factor) {
 }
 
 function setTool(next) {
+  if(flat && next==="camera") return;
+  if(next==="furniture") document.querySelector(".panel").scrollTop=0;
   tool = next;
   chain = null;
   hidePreview();
@@ -839,7 +939,8 @@ function setTool(next) {
 }
 
 function onPointerDown(event) {
-  if (event.button !== 0 || tool === "camera") return;
+  if (event.button !== 0 || tool === "camera" || !event.isPrimary) return;
+  canvas.setPointerCapture(event.pointerId);
   event.preventDefault();
   const ground = groundAt(event);
   const hit = firstHit(event);
@@ -996,6 +1097,7 @@ function bootCatalog() {
       setTool("furniture");
       setStatus(spec.name + ". Щёлкните по полу.");
     });
+    button.insertAdjacentHTML("afterbegin",symbols[kind]);
     catalog.append(button);
   }
   // Библиотеки мебели. Кнопка «Модели» дописывается сюда, панель эскиза не разъезжается.
@@ -1008,6 +1110,7 @@ function bootCatalog() {
       setTool("furniture");
     },
   });
+  catalog.lastElementChild.insertAdjacentHTML("afterbegin",'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m12 2 10 5v10l-10 5-10-5V7Zm0 10L2 7m10 5 10-5M12 12v10"/></svg>');
 }
 
 document.querySelectorAll("[data-tool]").forEach((button) => {
@@ -1058,7 +1161,7 @@ document.body.addEventListener("click", (event) => {
     refreshChrome();
     setStatus(state.cutaway ? "Ближние стены срезаны." : "Стены снова целые.");
   }
-  if (act === "sample") replaceState(sampleState(), "Эскиз Пион. Две комнаты, дверь и окна.");
+  if (act === "sample") replaceState(presetState(key), "Эскиз «"+models[key]+"». Две комнаты, дверь и окна.");
   if (act === "blank") replaceState(blankState(), "Участок пуст. Отмена вернёт прежний эскиз.");
   if (act === "download") {
     const blob = new Blob([JSON.stringify(state)], { type: "application/json" });
@@ -1128,15 +1231,26 @@ window.addEventListener("blur", () => { shift = false; });
 canvas.addEventListener("pointerdown", onPointerDown);
 canvas.addEventListener("pointermove", onPointerMove);
 canvas.addEventListener("pointerup", onPointerUp);
-canvas.addEventListener("pointercancel", onPointerUp);
+canvas.addEventListener("pointercancel", () => {
+  if (itemDrag?.remembered) undoOnce();
+  pointer = itemDrag = null;
+  hidePreview();
+});
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 window.addEventListener("resize", resize);
 
+document.getElementById("top").addEventListener("click", () => {
+  if (camera.position.y-controls.target.y > controls.getDistance()*.99) frameHouse();
+  else {
+    camera.position.copy(controls.target).add(new THREE.Vector3(0, Math.min(36,Math.max(21,20/camera.aspect)), .01));
+    controls.update();
+  }
+});
 bootCatalog();
 new ResizeObserver(() => resize()).observe(canvas.parentElement);
 resize();
 publish();
-setStatus(saved ? "Открыт эскиз, сохранённый в этом браузере." : "Эскиз Пион. Тяните стену или поставьте дверь щелчком по стене.");
+setStatus(saved ? "Открыт эскиз, сохранённый в этом браузере." : "Эскиз «"+models[key]+"». Тяните стену или поставьте дверь щелчком по стене.");
 
 window.__build = {
   ready: false,
@@ -1156,12 +1270,13 @@ window.__build = {
 
 function frame() {
   requestAnimationFrame(frame);
-  controls.update();
-  applyCutaway();
+  if(!flat) controls.update();
+  if(!flat) applyCutaway();
+  if(flat && itemDrag) drawPlan();
   renderer.render(scene, camera);
   if (!window.__build.ready) {
     window.__build.ready = true;
-    document.getElementById("probe").textContent = runSelfCheck() + " framed";
+    document.getElementById("probe").textContent = runSelfCheck() + (flat?" plan":" framed");
     canvas.parentElement.classList.add("is-ready");
   }
 }

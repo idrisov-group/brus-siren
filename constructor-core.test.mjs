@@ -20,3 +20,13 @@ test("library furniture kinds survive a saved sketch", () => {
   assert.equal(state.floors[0].furniture[0].kind, "pf:bed-6e10e8");
   assert.equal(state.floors[0].furniture[1].kind, "table");
 });
+
+import { presetState, findRooms } from './constructor-core.mjs';
+for (const [key, area] of [['fog',96],['peony',80],['ink',64]]) {
+  test(key+' floor plan survives save and restore',()=>{
+    const state=sanitize(JSON.stringify(presetState(key)));
+    const rooms=findRooms(state.floors[0].walls);
+    assert.equal(rooms.length,2);
+    assert.equal(rooms.reduce((sum,r)=>sum+r.area,0),area);
+  });
+}

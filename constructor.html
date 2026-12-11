@@ -5,96 +5,452 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Конструктор — Сирень</title>
   <meta name="description" content="Эскиз дома из клеёного бруса на участке: стены, двери, окна, этажи, мебель и шкаф. Это рисунок витрины, не проект.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="constructor.css">
-  <link rel="icon" href="https://cdn-icons-png.flaticon.com/512/833/833300.png">
+  <link rel="stylesheet" href="constructor.css?v=1212a">
 </head>
 <body>
-  <a class="skip" href="#tools">К инструментам</a>
-  <div class="bench">
-    <a class="brand cell" href="index.html">Сирень</a>
-    <header class="title cell">
-      <h1>Конструктор</h1>
-      <p>Участок 16×12 м. Стены по сетке. Размеры — эскиз витрины, не проект.</p>
-    </header>
-    <a class="back cell" href="index.html">К главам</a>
-
-    <nav class="tools cell" id="tools" role="toolbar" aria-label="Инструменты стройки">
-      <button type="button" data-tool="wall" aria-pressed="true">Стена</button>
-      <button type="button" data-tool="door" aria-pressed="false">Дверь</button>
-      <button type="button" data-tool="window" aria-pressed="false">Окно</button>
-      <button type="button" data-tool="furniture" aria-pressed="false">Мебель</button>
-      <button type="button" data-tool="measure" aria-pressed="false">Рулетка</button>
-      <button type="button" data-tool="delete" aria-pressed="false">Снос</button>
-      <button type="button" data-tool="camera" aria-pressed="false">Камера</button>
-      <button type="button" data-act="orbit-l">Вид влево</button>
-      <button type="button" data-act="orbit-r">Вид вправо</button>
-      <button type="button" data-act="zoom-in">Ближе</button>
-      <button type="button" data-act="zoom-out">Дальше</button>
-    </nav>
-
-    <div class="stage cell">
-      <canvas id="view" aria-label="Участок в трёх измерениях"></canvas>
-    </div>
-
-    <aside class="panel cell" aria-label="Свойства эскиза">
-      <div class="panel-head">
-        <h2>Этаж и дом</h2>
-        <p class="note" id="floor-label">Этаж 1 из 3. Высота стены в рисунке 2,7 м.</p>
-      </div>
-      <div class="actions">
-        <button type="button" class="span" data-act="roof">Крыша</button>
-        <button type="button" data-act="floor-down">Этаж ниже</button>
-        <button type="button" data-act="floor-up">Этаж выше</button>
-        <button type="button" data-act="lift">Контур наверх</button>
-        <button type="button" data-act="blank">Пустой участок</button>
-        <button type="button" data-act="cutaway" aria-pressed="false">Срез стен</button>
-        <button type="button" data-act="undo">Отмена</button>
-        <button type="button" data-act="redo">Повтор</button>
-        <button type="button" data-act="sample">Эскиз Пион</button>
-      </div>
-      <h2 class="catalog-title">Мебель</h2>
-      <div class="catalog" id="catalog" role="toolbar" aria-label="Каталог мебели"></div>
-      <div id="inspector"></div>
-      <div class="files">
-        <button type="button" data-act="download">Скачать эскиз</button>
-        <label class="file-btn">Открыть файл
-          <input id="upload" type="file" accept="application/json,.json">
-        </label>
-      </div>
-    </aside>
-
-    <figure class="plan-cell cell">
-      <canvas id="plan" width="560" height="420" aria-label="План текущего этажа"></canvas>
-    </figure>
-
-    <div class="hint cell">
-      <p id="status" role="status">Загрузка сцены.</p>
-      <p class="how">Тяните стену левой кнопкой. Двойной щелчок продолжает цепочку. Shift включает шаг 15°. Правая кнопка крутит вид. Клавиши 1–7 — инструменты, Ctrl+Z — отмена, R — поворот предмета.</p>
-      <p class="legal">Порядок привязки стены взят из <a href="https://github.com/ch-bas/threejs-sims-house-builder">threejs-sims-house-builder</a>, MIT, © 2026 Bassem Chagra. Код этой страницы написан отдельно. Знаки The Sims не используются. Дуга двери и рулетка — приём <a href="https://github.com/Sergey70/FlatPlan">FlatPlan</a>. Размеры предмета — приём <a href="https://github.com/Hi-Tech-Mechanic/furniture-3d-planner">furniture-3d-planner</a>. Список досок шкафа — приём <a href="https://github.com/f0xeri/WardrobeDesigner">WardrobeDesigner</a>. Имя комнаты и площадь — приём <a href="https://github.com/Kurganov1993/homeRoom">homeRoom</a>. Вид собран на Three.js r170, файл лежит на этом же сайте.</p>
-    </div>
-  </div>
-  <p id="probe" hidden></p>
-  <script>
-    setTimeout(function () {
-      var probe = document.getElementById("probe");
-      var status = document.getElementById("status");
-      if (!probe || !status || probe.textContent) return;
-      if (status.textContent.indexOf("Загрузка") === 0) {
-        status.textContent = "Сцена не собралась. Обновите страницу: нужен WebGL.";
-      }
-    }, 8000);
-  </script>
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "./vendor/three.module.js",
-      "three/addons/": "./vendor/"
-    }
-  }
-  </script>
-  <script type="module" src="constructor.js"></script>
-</body>
-</html>
+<div class="bench">
+<header>
+ <a class="brand" href="index.html">Сирень</a>
+ <h1>Студия дома</h1>
+ <div class="history"><button type="button" data-act="undo" title="Шаг назад" aria-label="Шаг назад — отменить последнее действие"><svg aria-hidden="true"
+  class="lucide lucide-undo-2"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M9 14 4 9l5-5" />
+  <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
+</svg>
+<span>Шаг назад</span></button>
+<button type="button" data-act="redo" title="Шаг вперёд" aria-label="Шаг вперёд — вернуть отменённое действие"><svg aria-hidden="true"
+  class="lucide lucide-redo-2"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m15 14 5-5-5-5" />
+  <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13" />
+</svg>
+<span>Шаг вперёд</span></button></div>
+ <label class="file" title="Открыть эскиз"><svg aria-hidden="true"
+  class="lucide lucide-folder-open"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
+</svg>
+<span>Открыть</span><input type="file" accept=".json,application/json" id="upload"></label>
+ <button type="button" data-act="download" title="Сохранить"><svg aria-hidden="true"
+  class="lucide lucide-download"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 15V3" />
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+  <path d="m7 10 5 5 5-5" />
+</svg>
+<span>Сохранить</span></button>
+</header>
+<nav id="tools" aria-label="Инструменты"><button type="button" data-tool="wall" title="Стена"><svg aria-hidden="true"
+  class="lucide lucide-brick-wall"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+  <path d="M12 9v6" />
+  <path d="M16 15v6" />
+  <path d="M16 3v6" />
+  <path d="M3 15h18" />
+  <path d="M3 9h18" />
+  <path d="M8 15v6" />
+  <path d="M8 3v6" />
+</svg>
+<span>Стена</span></button>
+<button type="button" data-tool="door" title="Дверь"><svg aria-hidden="true"
+  class="lucide lucide-door-open"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M11 20H2" />
+  <path d="M11 4.562v16.157a1 1 0 0 0 1.242.97L19 20V5.562a2 2 0 0 0-1.515-1.94l-4-1A2 2 0 0 0 11 4.561z" />
+  <path d="M11 4H8a2 2 0 0 0-2 2v14" />
+  <path d="M14 12h.01" />
+  <path d="M22 20h-3" />
+</svg>
+<span>Дверь</span></button>
+<button type="button" data-tool="window" title="Окно"><svg aria-hidden="true"
+  class="lucide lucide-app-window"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect x="2" y="4" width="20" height="16" rx="2" />
+  <path d="M10 4v4" />
+  <path d="M2 8h20" />
+  <path d="M6 4v4" />
+</svg>
+<span>Окно</span></button>
+<button type="button" data-tool="furniture" title="Мебель"><svg aria-hidden="true"
+  class="lucide lucide-armchair"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M19 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v3" />
+  <path d="M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z" />
+  <path d="M5 18v2" />
+  <path d="M19 18v2" />
+</svg>
+<span>Мебель</span></button>
+<button type="button" data-tool="measure" title="Рулетка"><svg aria-hidden="true"
+  class="lucide lucide-ruler"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z" />
+  <path d="m14.5 12.5 2-2" />
+  <path d="m11.5 9.5 2-2" />
+  <path d="m8.5 6.5 2-2" />
+  <path d="m17.5 15.5 2-2" />
+</svg>
+<span>Рулетка</span></button>
+<button type="button" data-tool="delete" title="Снос"><svg aria-hidden="true"
+  class="lucide lucide-eraser"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21" />
+  <path d="m5.082 11.09 8.828 8.828" />
+</svg>
+<span>Снос</span></button>
+<button type="button" data-tool="camera" title="Камера"><svg aria-hidden="true"
+  class="lucide lucide-move-3d"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M5 3v16h16" />
+  <path d="m5 19 6-6" />
+  <path d="m2 6 3-3 3 3" />
+  <path d="m18 16 3 3-3 3" />
+</svg>
+<span>Камера</span></button></nav>
+<div class="stage">
+ <canvas id="view" aria-label="Дом и участок 16 × 12 метров"></canvas>
+ <div class="scene-title"><b id="area"></b> <span>Участок 16 × 12 м</span></div>
+ <div class="camera"><button type="button" data-act="orbit-l" title="Влево"><svg aria-hidden="true"
+  class="lucide lucide-rotate-ccw"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+</svg>
+<span>Влево</span></button>
+<button type="button" data-act="orbit-r" title="Вправо"><svg aria-hidden="true"
+  class="lucide lucide-rotate-cw"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+  <path d="M21 3v5h-5" />
+</svg>
+<span>Вправо</span></button>
+<button type="button" data-act="zoom-out" title="Отдалить"><svg aria-hidden="true"
+  class="lucide lucide-minus"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M5 12h14" />
+</svg>
+<span>Отдалить</span></button>
+<button type="button" data-act="zoom-in" title="Приблизить"><svg aria-hidden="true"
+  class="lucide lucide-plus"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M5 12h14" />
+  <path d="M12 5v14" />
+</svg>
+<span>Приблизить</span></button><button id="top" title="Вид сверху"><svg aria-hidden="true"
+  class="lucide lucide-map"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" />
+  <path d="M15 5.764v15" />
+  <path d="M9 3.236v15" />
+</svg>
+<span>План</span></button></div>
+ <p id="status" role="status">Загрузка сцены</p>
+</div>
+<aside class="panel">
+ <h2 id="floor-label">Этаж 1</h2>
+ <div class="actions"><button type="button" data-act="floor-down" title="Ниже"><svg aria-hidden="true"
+  class="lucide lucide-chevron-down"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m6 9 6 6 6-6" />
+</svg>
+<span>Ниже</span></button>
+<button type="button" data-act="floor-up" title="Выше"><svg aria-hidden="true"
+  class="lucide lucide-chevron-up"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m18 15-6-6-6 6" />
+</svg>
+<span>Выше</span></button>
+<button type="button" data-act="lift" title="Копия наверх"><svg aria-hidden="true"
+  class="lucide lucide-layers"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
+  <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" />
+  <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" />
+</svg>
+<span>Копия наверх</span></button>
+<button type="button" data-act="cutaway" title="Срез стен"><svg aria-hidden="true"
+  class="lucide lucide-scan"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+</svg>
+<span>Срез стен</span></button>
+<button type="button" data-act="roof" title="Крыша"><svg aria-hidden="true"
+  class="lucide lucide-house"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+  <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+</svg>
+<span>Крыша</span></button></div>
+ <h2>Обстановка</h2>
+ <div id="catalog"></div>
+ <div id="inspector"></div>
+ <details><summary>План этажа</summary><canvas id="plan" width="560" height="420" aria-label="План"></canvas></details>
+ <div class="templates"><button type="button" data-act="sample" title="Пион"><svg aria-hidden="true"
+  class="lucide lucide-flower-2"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 5a3 3 0 1 1 3 3m-3-3a3 3 0 1 0-3 3m3-3v1M9 8a3 3 0 1 0 3 3M9 8h1m5 0a3 3 0 1 1-3 3m3-3h-1m-2 3v-1" />
+  <circle cx="12" cy="8" r="2" />
+  <path d="M12 10v12" />
+  <path d="M12 22c4.2 0 7-1.667 7-5-4.2 0-7 1.667-7 5Z" />
+  <path d="M12 22c-4.2 0-7-1.667-7-5 4.2 0 7 1.667 7 5Z" />
+</svg>
+<span>Пион</span></button>
+<button type="button" data-act="blank" title="С нуля"><svg aria-hidden="true"
+  class="lucide lucide-square-dashed"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M5 3a2 2 0 0 0-2 2" />
+  <path d="M19 3a2 2 0 0 1 2 2" />
+  <path d="M21 19a2 2 0 0 1-2 2" />
+  <path d="M5 21a2 2 0 0 1-2-2" />
+  <path d="M9 3h1" />
+  <path d="M9 21h1" />
+  <path d="M14 3h1" />
+  <path d="M14 21h1" />
+  <path d="M3 9v1" />
+  <path d="M21 9v1" />
+  <path d="M3 14v1" />
+  <path d="M21 14v1" />
+</svg>
+<span>С нуля</span></button></div>
+ <details><summary>Как играть</summary><p>Выберите стену и протяните её по сетке. Щёлкните по стене, чтобы вставить дверь или окно. Выберите предмет и нажмите на пол. Перетаскивайте мебель, меняйте размеры и поворачивайте её клавишей R.</p><p>Камера вращается правой кнопкой. Shift задаёт шаг 15° при рисовании. Скачайте эскиз в JSON, чтобы открыть его на другом устройстве.</p><small>Эскиз для подбора планировки. Высота стен 2,7 м. Иконки Lucide, шрифт Pacifico.</small></details>
+ <a href="index.html#pismo" class="request">Обсудить дом <svg aria-hidden="true"
+  class="lucide lucide-arrow-up-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M7 7h10v10" />
+  <path d="M7 17 17 7" />
+</svg>
+</a>
+<p class="legal note">Эскиз для обсуждения.</p>
+</aside>
+</div>
+<p hidden id="probe"></p>
+<script src="vendor/three.part-0.js?v=1212a"></script>
+<script src="vendor/three.part-1.js?v=1212a"></script>
+<script src="vendor/three.part-2.js?v=1212a"></script>
+<script src="vendor/three.part-3.js?v=1212a"></script>
+<script src="vendor/three.part-4.js?v=1212a"></script>
+<script src="vendor/three.part-5.js?v=1212a"></script>
+<script src="vendor/three.part-6.js?v=1212a"></script>
+<script src="vendor/three.part-7.js?v=1212a"></script>
+<script src="studio.js?v=1212a"></script>
+</body></html>

@@ -452,6 +452,8 @@ function takeId(state) {
 
 export function sampleState() {
   const state = blankState();
+  state.roof = "none";
+  state.cutaway = true;
   const wall = (x1, z1, x2, z2, openings) => ({
     id: takeId(state),
     x1, z1, x2, z2,
@@ -482,7 +484,12 @@ export function sampleState() {
   add("chair", 2.2, -1.1, Math.PI);
   add("bed", -3.1, 0.4, 0);
   add("wardrobe", -3, 3.55, 0);
-  add("plant", 3.6, 2.6, 0);
+  add("plant", 4.45, 3.36, 0);
+  add("plant", -4.35, -3.3, 0);
+  add("sofa", 1.5, -3.4, Math.PI);
+  add("chair", 2.2, 1.25, 0);
+  add("lamp", 3.4, -3.4, 0);
+  add("lamp", -4.1, 1.0, 0);
   state.floors[0].furniture[3] = snapFurniture(state.floors[0].furniture[3], state.floors[0].walls);
   state.names[roomKey(0, { minX: -5, minZ: -4, maxX: -1, maxZ: 4 })] = "Спальня";
   state.names[roomKey(0, { minX: -1, minZ: -4, maxX: 5, maxZ: 4 })] = "Гостиная";
@@ -621,4 +628,18 @@ export function runSelfCheck() {
   return errors.length
     ? "FAIL " + errors.join("; ")
     : "OK rooms=" + rooms.length + " area=" + area.toFixed(1) + " cut=" + cut.length;
+}
+
+export function presetState(key) {
+  const state = sampleState();
+  if (!['fog','ink'].includes(key)) return state;
+  const level = state.floors[0];
+  const x = key === 'fog' ? 8 : 4, z = key === 'fog' ? 3 : 4;
+  for (const wall of level.walls) {
+    for (const k of ['x1','x2']) if (Math.abs(wall[k])===5) wall[k]=Math.sign(wall[k])*x;
+    for (const k of ['z1','z2']) wall[k]=Math.sign(wall[k])*z;
+  }
+  level.furniture=[];
+  state.names={};
+  return state;
 }

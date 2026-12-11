@@ -11,12 +11,18 @@
     node.style.strokeDashoffset = String(lengthCircle * (1 - ratio));
   }
 
+  var autoNote = "";
   function paint() {
+    var note=document.querySelector('[name="note"]');
+    if(autoNote && note.value===autoNote && current!==selected) note.value="";
     var item = sketches[current];
+    var link = document.getElementById("start-model");
+    link.href = "constructor.html?model=" + current;
+    link.textContent = "Открыть «" + item.name + "» в 3D ↗";
     document.getElementById("n-length").textContent = item.length + " м";
     document.getElementById("n-lamella").textContent = item.lamella + " мм";
     document.getElementById("n-glass").textContent = item.glass;
-    document.getElementById("ring-caption").textContent = item.name + ". Кольца показывают выбор на этой странице, не замер лаборатории.";
+    document.getElementById("ring-caption").textContent = item.name + ". Длина дома, толщина ламели и доля остекления по эскизу.";
     setOffset(document.getElementById("ring-length"), item.length / 16);
     setOffset(document.getElementById("ring-lamella"), item.lamella / 42);
     setOffset(document.getElementById("ring-glass"), item.glassPct);
@@ -65,6 +71,19 @@
     markChapter();
     growStem();
   }, { passive: true });
+  var params = new URLSearchParams(location.search);
+  var selected = params.get("model");
+  var picker = document.querySelector("#letter select");
+  picker.addEventListener("change",function(){
+    document.querySelectorAll("[data-sketch]")[picker.selectedIndex].click();
+  });
+  if(Object.prototype.hasOwnProperty.call(sketches,selected)){
+    document.querySelector('[data-sketch="'+selected+'"]').click();
+    var area = Number(params.get("area")), rooms = Number(params.get("rooms"));
+    if(area>0 && area<=576 && Number.isInteger(rooms) && rooms>0) {
+      document.querySelector('[name="note"]').value=autoNote="Мой вариант «"+sketches[selected].name+"» в 3D. Площадь комнат "+area.toLocaleString("ru-RU")+" м², комнат — "+rooms+". Прошу рассчитать стоимость.";
+    }
+  }
   markChapter();
   growStem();
 
@@ -73,11 +92,11 @@
     var data = new FormData(event.currentTarget);
     var item = sketches[current];
     var text = [
-      "Письмо с витрины «Сирень».",
+      "Прошу рассчитать стоимость дома.",
       "Имя: " + data.get("name"),
       "Эскиз: " + data.get("sketch"),
-      "Длина в рисунке: " + item.length + " м",
-      "Ламель в рисунке: " + item.lamella + " мм",
+      "Длина базового эскиза: " + item.length + " м",
+      "Ламель базового эскиза: " + item.lamella + " мм",
       "Участок: " + (data.get("place") || "не указан"),
       "Заметка: " + (data.get("note") || "нет")
     ].join("\n");
