@@ -18,7 +18,7 @@ export const archiveLayouts = [
   { id:"dk106", name:"ДК-106", photo:"12-001", size:[10,8], profile:"porch", siding:"#c2a078", roof:"#625748", description:"Светлая древесина, фронтон и крыльцо с ограждением." },
   { id:"s0725", name:"С-07-25", photo:"13-003", size:[8.5,7], profile:"hip", siding:"#c1a782", roof:"#514f4d", description:"Низкая четырёхскатная крыша и компактный контур по кадрам стройки." },
   { id:"s0825", name:"С-08-25", photo:"14-013", size:[7,7], profile:"sauna", siding:"#adb4b6", roof:"#515661", description:"Компактная баня с мансардой и крытым входом." },
-  { id:"dk107-terraces", name:"ДК-107 · Две террасы", photo:"15-001", size:[10,7], profile:"double", siding:"#d5c5a8", roof:"#746760", description:"Одноэтажный дом с площадками для отдыха с двух сторон." },
+  { id:"dk107-terraces", name:"ДК-107 · Две террасы", photo:"15-001", size:[11.1,9], profile:"double", siding:"#d5c5a8", roof:"#746760", description:"Одноэтажный дом с площадками для отдыха с двух сторон." },
 ].map(item => ({
   ...item,
   href: site + item.id + ".html",
@@ -48,6 +48,43 @@ export function makeArchiveLayout(id) {
     }
     floor.walls.push(wall);
   }
+  if (profile === "double") {
+    const floor = state.floors[0];
+    // Album drawings 15-020 and 15-045…056, reduced to fit the game lot.
+    partition(floor,-6,4.5,5.1,4.5,[["window",.16],["window",.55],["window",.86]]);
+    partition(floor,5.1,4.5,5.1,-4.5,[["door",.44],["window",.73]]);
+    partition(floor,5.1,-4.5,-6,-4.5,[["window",.14],["window",.44],["window",.72]]);
+    partition(floor,-6,-4.5,-6,4.5,[["door",.50],["window",.84]]);
+    partition(floor,-4.15,-4.5,-4.15,4.5,[["door",.51]]);
+    partition(floor,-6,-.9,1.2,-.9,[["door",.15],["door",.43],["door",.83]]);
+    partition(floor,-1.65,-4.5,-1.65,-.9);
+    partition(floor,1.2,-4.5,1.2,-.9);
+    partition(floor,-6,.95,2,.95,[["door",.14],["door",.4],["door",.75]]);
+    partition(floor,-2.15,.95,-2.15,4.5);
+    partition(floor,2,.95,2,4.5);
+    const zones = [
+      [-3,-2.4,"Спальня 3"],[-.3,-2.4,"Спальня 2"],[.2,2.7,"Спальня 1"],
+      [3.55,0,"Холл и кухня-гостиная"],[-3,2.7,"Санузел"],[-5.1,.05,"Тамбур"],
+      [-5.1,-2.5,"Хозблок"],[-5.1,2.7,"Гардеробная и котельная"],
+    ];
+    for (const room of findRooms(floor.walls)) {
+      const nearest = zones.slice().sort((a,b) =>
+        Math.hypot(room.cx-a[0],room.cz-a[1])-Math.hypot(room.cx-b[0],room.cz-b[1]))[0];
+      state.names[roomKey(0,room)] = nearest[2];
+    }
+    item(floor,"bed",-3.06,-2.75);
+    item(floor,"bed",-.2,-2.75);
+    item(floor,"bed",0,2.85);
+    item(floor,"cabinet",4.5,-2.85,{yaw:Math.PI/2});
+    item(floor,"table",3.5,-1.7);
+    item(floor,"sofa",3.85,2.4,{yaw:Math.PI});
+    item(floor,"bath",-3.03,2.9);
+    for (const [x,w] of [[-6.85,1.7],[6.4,2.6]]) {
+      item(floor,"terrace",x,-2.25,{w,d:4.5});
+      item(floor,"terrace",x,2.25,{w,d:4.5});
+    }
+    return state;
+  }
   for (let level = 0; level < levels; level++) {
     const floor = state.floors[level];
     const x = width/2, front = depth/2 - 1, back = front - depth;
@@ -62,7 +99,7 @@ export function makeArchiveLayout(id) {
     partition(floor,-x,back,-x,front,[["window",.45]]);
     const divider = profile === "barn" ? -x*.40 : profile === "wide" ? x*.32 : x*.20;
     partition(floor,divider,front,divider,back,[["door",.48]]);
-    if (!level && ["wide","attic-porch","sauna","double","corner","hip"].includes(profile)) {
+    if (!level && ["wide","attic-porch","sauna","corner","hip"].includes(profile)) {
       const z = back + depth*.42;
       partition(floor,-x,z,divider,z,[["door",.55]]);
     }
@@ -76,11 +113,10 @@ export function makeArchiveLayout(id) {
     item(floor,"table",x-1.45,front-1.65);
     item(floor,"plant",x-.55,front-.55);
     if (!level && levels>1) item(floor,"stairs",Math.max(-x+.65,divider-.85),front-2,{h:FLOOR_RISE});
-    if (!level && ["porch","corner","attic-porch","barn","double","sauna"].includes(profile)) {
+    if (!level && ["porch","corner","attic-porch","barn","sauna"].includes(profile)) {
       const left = profile === "corner";
       const w = Math.min(6,width*(left ? .47 : .74));
       item(floor,"terrace",left ? -x+w/2 : 0,front+.8,{w,d:1.6});
-      if (profile === "double") item(floor,"terrace",x+1.15,front-2,{w:2.3,d:3});
     }
   }
   return state;
