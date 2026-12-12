@@ -10,6 +10,7 @@ import polyfork from "./polyfork-interior.js";
 import sweethome from "./sweethome.js";
 
 const STARTERS = [
+  "flat-screen-television-97b1f3",
   "bed-6e10e8",
   "sofa-9c0e7e",
   "dining-table-7af83a",
@@ -25,6 +26,12 @@ const STARTERS = [
 ];
 
 const RU = [
+  [/телев|телик|^тв$|^tv$|^теле$/i, "television"],
+  [/холод/i,"fridge"], [/плит/i,"stove"], [/микров/i,"microwave"],
+  [/компьют/i,"computer"], [/монитор/i,"monitor"], [/ноут/i,"laptop"],
+  [/кух/i,"kitchen"], [/душ/i,"shower"], [/зеркал/i,"mirror"],
+  [/книж/i,"book"], [/окн/i,"window"], [/двер/i,"door"], [/авто|машин/i,"car"],
+  [/картин/i,"painting"], [/дерев/i,"tree"], [/полк/i,"shelf"],
   [/кроват/i, "bed"],
   [/диван/i, "sofa"],
   [/кресл/i, "armchair"],
@@ -66,11 +73,18 @@ const LADYBUG = [
 
 const WOOD = [0xe7c48a, 0xc4a06a, 0xf7d2ea, 0x8d62ff];
 const cache = new Map();
+let placed=new Set();
+export function retainModels(items,catalog){
+  placed=new Set(items.map(item=>catalog[item.kind]?.url).filter(Boolean));
+}
 const inflight = new Set();
 
 
 function guessSize(title) {
   const text = title.toLowerCase();
+  if (/television/.test(text)) return { w:1.24,d:.25,h:.76,snap:true };
+  if (/car$|truck$|van$/.test(text)) return {w:1.9,d:4.3,h:1.5,snap:false};
+  if (/tree$/.test(text)) return {w:1.9,d:1.9,h:3,snap:false};
   if (/bedside/.test(text)) return { w: 0.5, d: 0.45, h: 0.5, snap: false };
   if (/bed/.test(text)) return { w: 1.6, d: 2.05, h: 0.6, snap: true };
   if (/sofa|couch/.test(text)) return { w: 2.1, d: 0.9, h: 0.8, snap: true };
@@ -88,7 +102,7 @@ export function registerInteriorCatalog(catalog) {
   for (const item of polyfork) {
     const size = guessSize(item.title);
     catalog["pf:" + item.id] = {
-      name: item.title,
+      name: item.title, kit:item.kit,
       ...size,
       pack: "polyfork",
       url: item.glb,
@@ -211,6 +225,7 @@ export function attachLibraryModel(group, item, spec, THREE, rebuild, setStatus)
 
 function matches(item, query) {
   if (!query) return true;
+  if(item.id==="tv"&&/^(тв|телик|tv|television)$/.test(query))return true;
   const hay = ((item.title || item.name || "") + " " + (item.en || "") + " " + item.id).toLowerCase();
   if (hay.includes(query)) return true;
   const extra = RU.find(([pattern]) => pattern.test(query));
@@ -218,6 +233,7 @@ function matches(item, query) {
 }
 
 const groups = [
+ ["Техника",/телевиз|television|\btv\b|computer|monitor|fridge|microwave|refrigerator|laptop|oven|washer|speaker|stereo|printer|console/i],
  ["Мягкая мебель",/sofa|chair|seat|stool|couch|bench|pouf|диван|стул|кресл|скам/i],
  ["Спальня",/bed|кроват|тумбоч/i],
  ["Столы",/desk|table|стол/i],
@@ -234,7 +250,12 @@ function template(spec, THREE) {
   if (!downloads.has(spec.url)) downloads.set(spec.url,loadSpec(spec,THREE).then(root=>{
     root.traverse(c=>{if(c.isMesh)c.castShadow=c.receiveShadow=true});
     cache.set(spec.url,root);
-    if(cache.size>36) cache.delete(cache.keys().next().value);
+    if(cache.size>36+placed.size){
+      for(const url of cache.keys()){
+        if(!placed.has(url))cache.delete(url);
+        if(cache.size<=36+placed.size)break;
+      }
+    }
     return root;
   }).finally(()=>downloads.delete(spec.url)));
   return downloads.get(spec.url);
@@ -252,20 +273,23 @@ export function mountInteriorLibraries({catalog,setStatus,arm,specs,THREE,build,
   sheet.innerHTML=`
     <div class="lib-head"><h2>Библиотека предметов</h2><button aria-label="Закрыть библиотеку">✕</button></div>
     <div class="lib-filters">
-      <input type="search" placeholder="Найти диван, стул, лампу…" aria-label="Поиск модели">
+      <input type="search" placeholder="Телевизор, диван, стол…" aria-label="Поиск модели">
       <select aria-label="Категория"><option value="">Все категории</option></select>
     </div>
     <div class="lib-tabs"></div>
+    <select aria-label="Набор Polyfork" hidden style="flex:none;padding:8px;border:1px solid #e8dbe2;border-radius:12px;background:white;color:inherit"><option value="">Все наборы Polyfork</option></select>
     <div class="lib-results"></div>
     <div class="lib-pages"><button aria-label="Предыдущая страница">←</button><span aria-live="polite"></span><button aria-label="Следующая страница">→</button></div>
     <p class="note"></p>`;
   const $=q=>sheet.querySelector(q);
   const search=$("input"), select=$("select"), grid=$(".lib-results");
   for(const name of [...groups.map(g=>g[0]),"Прочее"])select.add(new Option(name,name));
+  const kits=$("[aria-label='Набор Polyfork']");
+  for(const name of [...new Set(polyfork.map(i=>i.kit))].sort())kits.add(new Option(name,name));
   const tabs=[["all","Все"],["liked","♥ Избранное"],["basic","Сирень"],["sweethome","Sweet Home"],["polyfork","Polyfork"],["ladybug","Дома"]];
   let likes=new Set(),page=0,pack="all",choose=arm,version=0,renderer;
   try{likes=new Set(JSON.parse(localStorage.getItem("siren-favorites")||"[]"))}catch{}
-  const keys=[...new Set([...Object.keys(specs).filter(k=>!specs[k].pack||k.startsWith("sh:")),...STARTERS.map(id=>"pf:"+id),...Object.keys(specs)])].filter(k=>specs[k]);
+  const keys=[...new Set(["tv",...Object.keys(specs).filter(k=>!specs[k].pack||k.startsWith("sh:")),...STARTERS.map(id=>"pf:"+id),...Object.keys(specs)])].filter(k=>specs[k]);
   const entries=keys.map(k=>{
     const spec=specs[k], en=sweethome.find(m=>"sh:"+m.id===k)?.en||"";
     const category=groups.find(([,r])=>r.test(spec.name+" "+en))?.[0]||"Прочее";
@@ -303,10 +327,11 @@ export function mountInteriorLibraries({catalog,setStatus,arm,specs,THREE,build,
     const token=++version;
     queue=[];
     for(const b of $(".lib-tabs").children)b.setAttribute("aria-pressed",String(b.dataset.pack===pack));
+    kits.hidden=pack!=="polyfork";
     const q=search.value.trim().toLowerCase();
     const found=entries.filter(({k,spec,en,category})=>
       (pack==="all"||(pack==="liked"?likes.has(k):(spec.pack||"basic")===pack))&&
-      (!select.value||category===select.value)&&matches({...spec,id:k,en},q));
+      (kits.hidden||!kits.value||kits.value===spec.kit)&&(!select.value||category===select.value)&&matches({...spec,id:k,en},q));
     const total=Math.max(1,Math.ceil(found.length/12));
     page=Math.max(0,Math.min(page,total-1));
     $(".lib-pages span").textContent=found.length+" "+(found.length%100>=11&&found.length%100<=14?"моделей":({1:"модель",2:"модели",3:"модели",4:"модели"}[found.length%10]||"моделей"))+" · "+(page+1)+" / "+total;
@@ -345,6 +370,7 @@ export function mountInteriorLibraries({catalog,setStatus,arm,specs,THREE,build,
               obj=fitClone(original,spec,spec,THREE);
             }else obj=build({...spec,kind:k,x:0,z:0,yaw:0,id:"sample"},0,true);
             previews.set(k,renderPreview(obj));
+            if(previews.size>96)previews.delete(previews.keys().next().value);
           }
           const img=new Image();img.alt="";img.src=previews.get(k);photo.replaceChildren(img);
         }catch{
@@ -360,7 +386,7 @@ export function mountInteriorLibraries({catalog,setStatus,arm,specs,THREE,build,
   }
   function show(kind,onChoose=arm){
     choose=onChoose;
-    if(kind){pack=specs[kind]?.pack||"basic";page=0;select.value=search.value=""}
+    if(kind){pack="all";page=0;kits.value=select.value=search.value=""}
     sheet.showModal();draw();$(".lib-head button").focus();
   }
   open.onclick=()=>show();
@@ -368,7 +394,7 @@ export function mountInteriorLibraries({catalog,setStatus,arm,specs,THREE,build,
   $(".lib-head button").onclick=()=>sheet.close();
   sheet.onclose=()=>{version++;queue=[];choose=arm};
   sheet.onkeydown=e=>e.stopPropagation();
-  search.oninput=select.onchange=()=>{page=0;draw()};
+  search.oninput=kits.onchange=select.onchange=()=>{page=0;draw()};
   $(".lib-pages button").onclick=()=>{page--;draw()};
   $(".lib-pages button:last-child").onclick=()=>{page++;draw()};
   const legal = document.querySelector(".legal");
