@@ -148,3 +148,34 @@ button[data-act="light"][aria-pressed="true"] {background:#ffe2cc;color:#703b35}
   .camera button {min-width:31px;padding:5px}
 }
 .export-model {width:100%;margin-top:12px;border-color:#e3d1e3;font-weight:600}
+
+#items-open{background:#fa9ece;color:#381a38}
+dialog.lib-sheet{position:fixed;inset:0;margin:auto;width:min(950px,96vw);height:min(820px,94dvh);max-width:100%;max-height:100%;border:0;padding:22px;gap:14px;color:#37213e;background:#fcf8f5;box-shadow:0 24px 80px #24163250}
+dialog.lib-sheet:not([open]){display:none}
+.lib-sheet::backdrop{background:#28153291;backdrop-filter:blur(4px)}
+.lib-head,.lib-filters,.lib-pages,.lib-tabs{display:flex;align-items:center;gap:10px;flex:none}
+.lib-head{justify-content:space-between}
+.lib-head h2{font-size:24px;letter-spacing:-.8px}
+.lib-filters input{min-width:0;box-shadow:none;border:1px solid #e8dbe2;border-radius:13px;font-size:16px}
+.lib-filters select{height:44px;max-width:42%;border:1px solid #e8dbe2;border-radius:13px;color:inherit;background:white;padding:0 12px}
+.lib-tabs{overflow:auto;scrollbar-width:thin;gap:6px}
+.lib-tabs button{flex:none;min-height:38px;background:#f0e7e6;padding:8px 15px;border-radius:24px}
+.lib-tabs button[aria-pressed=true],.lib-pages button{background:#482449;color:white}
+.lib-results{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;overscroll-behavior:contain;padding:2px 5px 5px 2px}
+.lib-results article{position:relative;min-width:0}
+.lib-results .lib-pick{width:100%;height:100%;display:flex;flex-direction:column;gap:5px;background:white;border:1px solid #efe4e4;border-radius:18px;padding:7px 7px 12px;font-size:14px}
+.lib-photo{display:grid;place-items:center;width:100%;height:clamp(100px,16dvh,155px);border-radius:13px;background:radial-gradient(ellipse 34% 8% at 50% 84%,#663c5220,transparent),linear-gradient(140deg,#f6ebea,#f1ede5);font-size:12px;color:#794e6c}
+.lib-photo img{width:100%;height:100%;min-height:0;object-fit:contain}
+.lib-pick small{color:#775f72;font-weight:400}
+.lib-results .lib-like{position:absolute;top:10px;right:10px;border-radius:50%;min-height:34px;height:34px;width:34px;background:#fffefaed;color:#917e89;font-size:18px}
+.lib-results .lib-like[aria-pressed=true]{color:#ca175e;background:#ffe0ec}
+.lib-pages{justify-content:center;font-variant-numeric:tabular-nums}
+.lib-pages button{width:48px;font-size:20px}
+.lib-sheet .note{text-align:center;margin:0;color:#61455b}
+@media(hover:hover){.lib-pick:hover{border-color:#cc679a;transform:translateY(-2px)}}
+@media(max-width:960px){header #items-open{display:none}.lib-results{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){dialog.lib-sheet{padding:12px;gap:9px;width:100vw;height:100dvh;border-radius:0}.lib-head h2{font-size:20px}.lib-results{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.lib-tabs button{padding:7px 12px}.lib-filters select{padding:0 5px}.lib-results .lib-pick{font-size:12px}.lib-photo{height:110px}}
+@media(prefers-reduced-motion:reduce){.lib-sheet button{transition:none;transform:none}}
+.lib-filters input{flex:1 1 0;width:0}
+.lib-sheet .lib-filters select{flex:none}
+@media(min-width:961px) and (max-width:1150px){header h1{display:none}}

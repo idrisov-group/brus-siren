@@ -10,7 +10,7 @@ def script(match):
     return '<script>'+re.sub('</script',r'<\\/script',code,flags=re.I)+'</script>'
 
 def page(name):
-    html=Path(name+'.html').read_text().split('<head>')[1].replace('?v=1212a','').replace('?v=1212b','').replace('?v=1212c','').replace('?v=1212d','').replace('?v=1212e','')
+    html=Path(name+'.html').read_text().split('<head>')[1].replace('?v=1212a','').replace('?v=1212b','').replace('?v=1212c','').replace('?v=1212d','').replace('?v=1212e','').replace('?v=1212f','')
     html=re.sub(r'<link rel="stylesheet" href="([^"]+)">',lambda m:'<style>'+Path(m[1]).read_text()+'</style>',html)
     html=re.sub(r'<script src="([^"]+)"></script>',script,html)
     html=html.replace('vendor/pacifico.ttf',data('vendor/pacifico.ttf','font/ttf'))

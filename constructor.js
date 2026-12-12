@@ -130,7 +130,8 @@ scene.add(sun);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 sun.castShadow = true;
-sun.shadow.mapSize.set(1536,1536);
+const shadowSize = innerWidth < 800 ? 1024 : 2048;
+sun.shadow.mapSize.set(shadowSize,shadowSize);
 Object.assign(sun.shadow.camera, {left:-14,right:14,top:14,bottom:-14});
 sun.shadow.normalBias = 0.025;
 sun.shadow.bias = -0.0004;
@@ -262,6 +263,34 @@ function addBox(parent, w, h, d, x, y, z, material) {
   return mesh;
 }
 
+function cushion(parent,w,h,d,x,y,z,material,radius=.085){
+  const r=Math.min(radius,w*.46,h*.46,d*.46);
+  const geo=new THREE.BoxGeometry(w,h,d,7,7,7);
+  const {position,normal}=geo.attributes;
+  const limit=new THREE.Vector3(w/2-r,h/2-r,d/2-r);
+  const low=limit.clone().negate(),p=new THREE.Vector3(),c=new THREE.Vector3();
+  for(let i=0;i<position.count;i++){
+    p.fromBufferAttribute(position,i);
+    for(const axis of ["x","y","z"]){
+      const a=p[axis],t=Math.round(Math.abs(a)/(limit[axis]+r)*7);
+      p[axis]=Math.sign(a)*(limit[axis]+r*(t-1)/6);
+    }
+    c.copy(p).clamp(low,limit);
+    p.sub(c).normalize();
+    normal.setXYZ(i,p.x,p.y,p.z);
+    c.addScaledVector(p,r);
+    position.setXYZ(i,c.x,c.y,c.z);
+  }
+  const mesh=new THREE.Mesh(geo,material);
+  mesh.position.set(x,y,z);mesh.castShadow=mesh.receiveShadow=true;parent.add(mesh);
+  return mesh;
+}
+function turned(group,top,bottom,h,y,material){
+  const mesh=new THREE.Mesh(new THREE.CylinderGeometry(top,bottom,h,32),material);
+  mesh.position.y=y;mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
+  return mesh;
+}
+
 function furnitureGroup(item, base, exporting = false) {
   const group = new THREE.Group();
   group.position.set(item.x, base, item.z);
@@ -322,43 +351,59 @@ function furnitureGroup(item, base, exporting = false) {
     }
     addBox(group,.05,.19,.05,0,item.h+.075,item.d/2-.04,mat(0xa2a9ae,{metalness:.76,roughness:.22}));
   } else if (item.kind === "table") {
-    addBox(group, item.w, 0.06, item.d, 0, item.h, 0, honey);
+    cushion(group, item.w, 0.06, item.d, 0, item.h, 0, honey);
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) addBox(group, 0.06, item.h, 0.06, sx * (item.w / 2 - 0.08), item.h / 2, sz * (item.d / 2 - 0.08), plum);
     }
   } else if (item.kind === "chair") {
-    addBox(group, item.w, 0.05, item.d, 0, 0.46, 0, blush);
-    addBox(group, item.w, 0.4, 0.05, 0, 0.7, item.d / 2 - 0.03, plum);
+    cushion(group, item.w, 0.05, item.d, 0, 0.46, 0, blush);
+    cushion(group, item.w, 0.4, 0.05, 0, 0.7, item.d / 2 - 0.03, plum);
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) addBox(group, 0.04, 0.46, 0.04, sx * (item.w / 2 - 0.05), 0.23, sz * (item.d / 2 - 0.05), plum);
     }
-  } else if (item.kind === "bed") {
-    addBox(group, item.w, 0.22, item.d * 0.86, 0, 0.28, -0.04, cream);
-    addBox(group, item.w, 0.42, 0.08, 0, 0.4, item.d / 2 - 0.04, plum);
-  } else if (item.kind === "sofa") {
-    addBox(group, item.w, 0.28, item.d, 0, 0.28, 0, violet);
-    addBox(group, item.w, 0.32, 0.1, 0, 0.52, item.d / 2 - 0.05, plum);
+  } else if (item.kind === "bed" || item.kind === "sofa") {
+    const {w,d,h}=item, bed=item.kind==="bed";
+    const fabric=mat(bed?0xa78880:0xb66d83,{roughness:.95});
+    for(const x of [-.4,.4])for(const z of [-.39,.39])
+      addBox(group,.055,h*.23,.055,x*w,h*.115,z*d,plum);
+    cushion(group,w,h*.32,d,0,h*.34,0,fabric);
+    cushion(group,w,h*.83,.13,0,h*.6,d*.5-.065,fabric);
+    if(bed){
+      cushion(group,w*.98,h*.26,d*.91,0,h*.615,-d*.045,cream);
+      cushion(group,w*1.01,h*.18,d*.60,0,h*.74,-d*.205,mat(0xd4a9a5));
+      cushion(group,w*1.02,h*.09,d*.2,0,h*.85,-d*.30,plum);
+      for(const x of [-.235,.235])cushion(group,w*.43,h*.25,d*.21,w*x,h*.84,d*.268,cream).rotation.x=-.12;
+    }else{
+      for(const side of [-1,1]){
+        cushion(group,w*.421,h*.21,d*.74,w*.214*side,h*.55,-d*.124,blush);
+        cushion(group,w*.42,h*.5,d*.23,w*.214*side,h*.77,d*.27,violet).rotation.x=.16;
+        cushion(group,w*.085,h*.52,d,side*w*.456,h*.55,0,fabric);
+        cushion(group,w*.16,h*.4,d*.15,w*.31*side,h*.81,.02,cream).rotation.z=-.27*side;
+      }
+    }
   } else if (item.kind === "lamp") {
-    addBox(group, 0.08, item.h - 0.2, 0.08, 0, (item.h - 0.2) / 2, 0, plum);
-    addBox(group, 0.28, 0.16, 0.28, 0, item.h - 0.1, 0, cream);
+    const brass=mat(0xc49766,{roughness:.32,metalness:.56});
+    turned(group,item.w*.38,item.w*.46,.05,.025,brass);
+    turned(group,.018,.018,item.h*.9,item.h*.45,brass);
+    turned(group,item.w*.33,item.w*.5,item.h*.2,item.h*.9,mat(0xffe5c3,{emissive:0xffbd77,emissiveIntensity:lightMode==="day"?.15:.85}));
   } else if (item.kind === "plant") {
-    addBox(group, item.w, 0.22, item.d, 0, 0.11, 0, plum);
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), mat(0x47896f));
-    crown.position.y = 0.5;
-    group.add(crown);
+    const r=Math.min(item.w,item.d)*.39;
+    turned(group,r,r*.72,item.h*.36,item.h*.18,mat(0xca8369));
+    turned(group,r*.96,r*.96,.015,item.h*.36,mat(0x49362e));
+    for(let i=0;i<11;i++){
+      const a=i*2.4,b=.3+(i%4)*.24;
+      const leaf=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),mat([0x437855,0x648f57,0x89aa69][i%3]));
+      leaf.scale.set(r*.39,item.h*.295,r*.14);
+      leaf.rotation.set(b,a,0,"YXZ");
+      leaf.position.set(0,item.h*.34,0);leaf.translateY(item.h*.29);
+      leaf.castShadow=true;group.add(leaf);
+    }
   } else {
     addBox(group, item.w, item.h, item.d, 0, item.h / 2, 0, honey);
     const leaf = Math.max(1, item.doors || 1);
     for (let i = 0; i < leaf; i++) {
       addBox(group, item.w / leaf - 0.04, item.h - 0.12, 0.03, -item.w / 2 + (i + 0.5) * (item.w / leaf), item.h / 2, -item.d / 2 - 0.01, plum);
     }
-  }
-  if (item.kind === "bed" || item.kind === "sofa") {
-    for (const side of [-1, 1]) {
-      addBox(group, item.w*.38, .14, item.d*.28, side*item.w*.22, .49, item.d*.26, cream);
-      if (item.kind === "sofa") addBox(group,.14,.4,item.d,side*(item.w-.14)/2,.37,0,blush);
-    }
-    if (item.kind === "bed") addBox(group,item.w+.03,.08,item.d*.54,0,.42,-item.d*.17,blush);
   }
   if (!exporting && selected && selected.type === "furniture" && selected.id === item.id) {
     const lines = new THREE.LineSegments(
@@ -401,6 +446,7 @@ function wallGroup(wall, base, exporting = false) {
   const wood = mat(style?.siding || 0xeec49a, { map: details?.timber || null });
   for (const [a, b, y0, y1] of spans) {
     const mesh = addBox(group, b - a, y1 - y0, WALL_T, (a + b) / 2, base + (y0 + y1) / 2, 0, wood.clone());
+    if(y0===0) addBox(group,b-a,.14,WALL_T+.026,(a+b)/2,base+.128,0,mat(0xf3e3cd));
     mesh.userData.cutaway = true;
     if (!exporting) wallMeshes.push(mesh);
     const uv = mesh.geometry.attributes.uv;
@@ -601,6 +647,19 @@ function rebuild() {
   pickRoot = world;
 }
 
+let contactMap;
+function contact(item,base){
+  if(!contactMap){
+    const c=document.createElement("canvas");c.width=c.height=96;
+    const ctx=c.getContext("2d"),gradient=ctx.createRadialGradient(48,48,0,48,48,48);
+    gradient.addColorStop(0,"#44211377");gradient.addColorStop(.6,"#44211344");gradient.addColorStop(1,"#44211300");
+    ctx.fillStyle=gradient;ctx.fillRect(0,0,96,96);contactMap=new THREE.CanvasTexture(c);
+  }
+  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(item.w*1.5+.24,item.d*1.5+.24),
+    new THREE.MeshBasicMaterial({map:contactMap,transparent:true,depthWrite:false,toneMapped:false}));
+  mesh.rotation.order="YXZ";mesh.rotation.x=-Math.PI/2;mesh.rotation.y=item.yaw;
+  mesh.position.set(item.x,base+.079,item.z);mesh.raycast=()=>{};return mesh;
+}
 function addStructure(root, exporting = false) {
   const top = highestFloor();
   const visibleTop = showExterior || exporting ? top : state.floorIndex;
@@ -620,6 +679,7 @@ function addStructure(root, exporting = false) {
       const object = furnitureGroup(item, base, exporting);
       object.name = item.kind + "_" + item.id;
       storey.add(object);
+      if (!exporting && bounds && item.kind!=="terrace") storey.add(contact(item,base));
     }
     if (index === top && bounds && state.roof !== "none" && (exporting || showExterior || !(state.archive && state.cutaway))) {
       addRoof(storey, bounds, base + WALL_H);
@@ -880,7 +940,7 @@ function renderInspector() {
     replace.addEventListener("click", () => library.open(item.kind, (kind) => {
       const spec = CATALOG[kind];
       remember();
-      Object.assign(item,{kind,w:spec.w,d:spec.d,h:spec.h,snap:Boolean(spec.snap),shelves:0,doors:0});
+      Object.assign(item,{kind,w:spec.w,d:spec.d,h:spec.h,snap:Boolean(spec.snap),shelves:spec.shelves||0,doors:spec.doors||0});
       publish();
       setStatus("Предмет заменён: " + spec.name + ".");
     }));
@@ -1271,7 +1331,7 @@ function bootCatalog() {
   }
   // Библиотеки мебели. Кнопка «Модели» дописывается сюда, панель эскиза не разъезжается.
   library = mountInteriorLibraries({
-    catalog,
+    catalog, specs:CATALOG, THREE, build:furnitureGroup, dispose:disposeObject,
     stage: document.querySelector(".stage"),
     setStatus,
     arm(kind) {
@@ -1282,7 +1342,7 @@ function bootCatalog() {
 }
 
 document.querySelectorAll("[data-tool]").forEach((button) => {
-  button.addEventListener("click", () => setTool(button.dataset.tool));
+  button.addEventListener("click", () => button.dataset.tool==="furniture" && tool==="furniture" ? library.open() : setTool(button.dataset.tool));
 });
 
 document.body.addEventListener("click", (event) => {
