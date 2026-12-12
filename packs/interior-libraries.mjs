@@ -67,7 +67,7 @@ const LADYBUG = [
 const WOOD = [0xe7c48a, 0xc4a06a, 0xf7d2ea, 0x8d62ff];
 const cache = new Map();
 const inflight = new Set();
-const failed = new Set();
+
 
 function guessSize(title) {
   const text = title.toLowerCase();
@@ -196,15 +196,15 @@ export function attachLibraryModel(group, item, spec, THREE, rebuild, setStatus)
     return;
   }
   group.add(placeholder(item, THREE));
-  if (inflight.has(spec.url) || failed.has(spec.url)) return;
+  if (inflight.has(spec.url)) return;
   inflight.add(spec.url);
-  loadSpec(spec, THREE).then((root) => {
+  template(spec, THREE).then((root) => {
     cache.set(spec.url, root);
     inflight.delete(spec.url);
     rebuild();
   }).catch(() => {
     inflight.delete(spec.url);
-    failed.add(spec.url);
+
     setStatus("Модель не открылась. На её месте остаётся объём того же размера.");
   });
 }
@@ -217,134 +217,160 @@ function matches(item, query) {
   return Boolean(extra && hay.includes(extra[1]));
 }
 
-function rowsFor(pack, query) {
-  if (pack === "sweethome") return sweethome.filter((item) => matches(item, query)).slice(0, 24);
-  if (pack === "ladybug") return LADYBUG.filter((item) => matches({ ...item, title: item.name }, query));
-  if (!query) {
-    return STARTERS.map((id) => polyfork.find((item) => item.id === id)).filter(Boolean);
-  }
-  return polyfork.filter((item) => matches(item, query)).slice(0, 24);
+const groups = [
+ ["Мягкая мебель",/sofa|chair|seat|stool|couch|bench|pouf|диван|стул|кресл|скам/i],
+ ["Спальня",/bed|кроват|тумбоч/i],
+ ["Столы",/desk|table|стол/i],
+ ["Хранение",/shel|cabinet|wardrobe|dresser|bookcase|closet|шкаф|полк|комод/i],
+ ["Свет",/light|lamp|lantern|торшер|люстр/i],
+ ["Ванная",/bath|toilet|sink|shower|ванн|душ|унитаз/i],
+ ["Сад",/tree|plant|flower|palm|bush|кашпо|растен/i],
+ ["Строительство",/лестниц|террас|stair|roof|wall|door|window|дом |вилла/i]
+];
+const previews = new Map();
+const downloads = new Map();
+function template(spec, THREE) {
+  if (cache.has(spec.url)) return Promise.resolve(cache.get(spec.url));
+  if (!downloads.has(spec.url)) downloads.set(spec.url,loadSpec(spec,THREE).then(root=>{
+    root.traverse(c=>{if(c.isMesh)c.castShadow=c.receiveShadow=true});
+    cache.set(spec.url,root);
+    if(cache.size>36) cache.delete(cache.keys().next().value);
+    return root;
+  }).finally(()=>downloads.delete(spec.url)));
+  return downloads.get(spec.url);
 }
 
-function prefix(pack) {
-  if (pack === "sweethome") return "sh:";
-  if (pack === "ladybug") return "lb:";
-  return "pf:";
-}
-
-export function mountInteriorLibraries({ catalog, stage, setStatus, arm }) {
-  const open = document.createElement("button");
-  open.type = "button";
-  open.textContent = "Мебель и модели";
-  open.className = "library-open";
-  open.title = "Polyfork, Sweet Home 3D и дома Ladybug";
-  open.setAttribute("aria-expanded", "false");
+export function mountInteriorLibraries({catalog,setStatus,arm,specs,THREE,build,dispose}) {
+  const open=document.createElement("button");
+  open.className="library-open";
+  open.textContent="Библиотека предметов";
   catalog.before(open);
-  open.insertAdjacentHTML("afterbegin",'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m12 2 10 5v10l-10 5-10-5V7Zm0 10L2 7m10 5 10-5M12 12v10"/></svg>');
-
-  const sheet = document.createElement("div");
-  sheet.className = "lib-sheet";
-  sheet.hidden = true;
-  sheet.setAttribute("role", "region");
-  sheet.setAttribute("aria-label", "Библиотеки моделей");
-  stage.append(sheet);
-
-  const tabs = document.createElement("div");
-  tabs.className = "lib-tabs";
-  const search = document.createElement("input");
-  search.type = "search";
-  search.placeholder = "Поиск: кровать, стул, lamp";
-  search.setAttribute("aria-label", "Поиск модели");
-  const results = document.createElement("div");
-  results.className = "lib-results";
-  const foot = document.createElement("p");
-  foot.className = "note";
-  const heading = document.createElement("h2");
-  heading.textContent = "Каталог мебели и моделей";
-  const instructions = document.createElement("p");
-  instructions.className = "note";
-  const close = document.createElement("button");
-  close.type = "button";
-  close.textContent = "Закрыть";
-  sheet.append(heading, instructions, tabs, search, results, foot, close);
-  let choose = arm;
-
-  let pack = "polyfork";
-  const tabButtons = [
-    ["polyfork", "Polyfork"],
-    ["sweethome", "Sweet Home"],
-    ["ladybug", "Дома"],
-  ].map(([id, label]) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.addEventListener("click", () => {
-      pack = id;
-      draw();
-    });
-    tabs.append(button);
-    return [id, button];
+  const sheet=document.createElement("dialog");
+  sheet.className="lib-sheet";
+  sheet.setAttribute("aria-label","Библиотека предметов");
+  document.body.append(sheet);
+  sheet.innerHTML=`
+    <div class="lib-head"><h2>Библиотека предметов</h2><button aria-label="Закрыть библиотеку">✕</button></div>
+    <div class="lib-filters">
+      <input type="search" placeholder="Найти диван, стул, лампу…" aria-label="Поиск модели">
+      <select aria-label="Категория"><option value="">Все категории</option></select>
+    </div>
+    <div class="lib-tabs"></div>
+    <div class="lib-results"></div>
+    <div class="lib-pages"><button aria-label="Предыдущая страница">←</button><span aria-live="polite"></span><button aria-label="Следующая страница">→</button></div>
+    <p class="note"></p>`;
+  const $=q=>sheet.querySelector(q);
+  const search=$("input"), select=$("select"), grid=$(".lib-results");
+  for(const name of [...groups.map(g=>g[0]),"Прочее"])select.add(new Option(name,name));
+  const tabs=[["all","Все"],["liked","♥ Избранное"],["basic","Сирень"],["sweethome","Sweet Home"],["polyfork","Polyfork"],["ladybug","Дома"]];
+  let likes=new Set(),page=0,pack="all",choose=arm,version=0,renderer;
+  try{likes=new Set(JSON.parse(localStorage.getItem("siren-favorites")||"[]"))}catch{}
+  const keys=[...new Set([...Object.keys(specs).filter(k=>!specs[k].pack||k.startsWith("sh:")),...STARTERS.map(id=>"pf:"+id),...Object.keys(specs)])].filter(k=>specs[k]);
+  const entries=keys.map(k=>{
+    const spec=specs[k], en=sweethome.find(m=>"sh:"+m.id===k)?.en||"";
+    const category=groups.find(([,r])=>r.test(spec.name+" "+en))?.[0]||"Прочее";
+    return {k,spec,en,category};
   });
-
-  function draw() {
-    for (const [id, button] of tabButtons) button.setAttribute("aria-pressed", id === pack ? "true" : "false");
-    results.replaceChildren();
-    const query = search.value.trim().toLowerCase();
-    const rows = rowsFor(pack, query);
-    foot.textContent = pack === "polyfork" && !query
-      ? "Сначала частые предметы дома. В поиске ещё " + polyfork.length + " моделей Polyfork. Подписи у них английские."
-      : pack === "ladybug"
-        ? "Это целые дома из каталога Ladybug, не мебель. Файл качается при постановке."
-        : "Показано " + rows.length + ". Sweet Home 3D: общественное достояние CC0, на сайте только компактные предметы.";
-    for (const item of rows) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = item.title || item.name;
-      const spec = item.note || item.creator || "Polyfork";
-      button.title = spec;
-      button.addEventListener("click", () => {
-        hide();
-        choose(prefix(pack) + item.id);
-        if (choose === arm) setStatus((item.title || item.name) + ". Щёлкните по полу, чтобы поставить.");
+  function renderPreview(obj) {
+    if(!renderer){
+      renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});
+      renderer.setSize(300,206,false);
+      renderer.toneMapping=THREE.ACESFilmicToneMapping;
+    }
+    const scene=new THREE.Scene(), light=new THREE.DirectionalLight(0xffefdf,2.35);
+    light.position.set(3,6,-4);
+    scene.add(obj,light,new THREE.HemisphereLight(0xfffafa,0xc6aecf,1.85));
+    const bounds=new THREE.Box3().setFromObject(obj),center=bounds.getCenter(new THREE.Vector3());
+    const cam=new THREE.OrthographicCamera(-1,1,1,-1,.01,200);
+    cam.position.copy(center).add(new THREE.Vector3(-5,4,-8).normalize().multiplyScalar(40));
+    cam.lookAt(center);cam.updateMatrixWorld();
+    const size=bounds.applyMatrix4(cam.matrixWorldInverse).getSize(new THREE.Vector3());
+    const height=Math.max(size.x*206/300,size.y,.01)*.57;
+    cam.top=height;cam.bottom=-height;cam.right=height*300/206;cam.left=-cam.right;cam.updateProjectionMatrix();
+    renderer.render(scene,cam);
+    const url=renderer.domElement.toDataURL("image/webp",.9);
+    scene.remove(obj);
+    return url;
+  }
+  let active=0,queue=[];
+  function pump(){
+    while(active<3 && queue.length){
+      const job=queue.shift();active++;
+      job().finally(()=>{active--;pump()});
+    }
+  }
+  function draw(){
+    const token=++version;
+    queue=[];
+    for(const b of $(".lib-tabs").children)b.setAttribute("aria-pressed",String(b.dataset.pack===pack));
+    const q=search.value.trim().toLowerCase();
+    const found=entries.filter(({k,spec,en,category})=>
+      (pack==="all"||(pack==="liked"?likes.has(k):(spec.pack||"basic")===pack))&&
+      (!select.value||category===select.value)&&matches({...spec,id:k,en},q));
+    const total=Math.max(1,Math.ceil(found.length/12));
+    page=Math.max(0,Math.min(page,total-1));
+    $(".lib-pages span").textContent=found.length+" "+(found.length%100>=11&&found.length%100<=14?"моделей":({1:"модель",2:"модели",3:"модели",4:"модели"}[found.length%10]||"моделей"))+" · "+(page+1)+" / "+total;
+    $(".lib-pages button").disabled=!page;
+    $(".lib-pages button:last-child").disabled=page===total-1;
+    $(".note").textContent=choose===arm?"Выберите предмет и нажмите на пол. Сердце сохраняет модель в избранном.":"Выберите замену. Место и поворот сохранятся.";
+    grid.replaceChildren();grid.scrollTop=0;
+    if(!found.length)grid.textContent=pack==="liked"&&!likes.size?"Добавляйте любимые предметы сердечком на карточке.":"Нет совпадений. Измените запрос или категорию.";
+    for(const {k,spec} of found.slice(page*12,page*12+12)){
+      const card=document.createElement("article");
+      card.innerHTML='<button class="lib-pick"><span class="lib-photo">Загрузка…</span><strong></strong><small></small></button><button class="lib-like">♥</button>';
+      const pick=card.firstChild,like=card.lastChild,photo=pick.firstChild;
+      pick.querySelector("strong").textContent=spec.name;
+      pick.lastChild.textContent=[spec.w,spec.d,spec.h].map(x=>Math.round(x*100)).join(" × ")+" см";
+      pick.title=spec.credit||spec.name;
+      like.setAttribute("aria-label","В избранное · "+spec.name);
+      like.setAttribute("aria-pressed",String(likes.has(k)));
+      like.onclick=()=>{
+        likes.has(k)?likes.delete(k):likes.add(k);
+        try{localStorage.setItem("siren-favorites",JSON.stringify([...likes]))}catch{}
+        like.setAttribute("aria-pressed",String(likes.has(k)));
+        if(pack==="liked")draw();
+      };
+      pick.onclick=()=>{
+        sheet.close();choose(k);
+        if(choose===arm)setStatus(spec.name+" · нажмите на пол для установки");
+      };
+      grid.append(card);
+      queue.push(async()=>{
+        let obj;
+        try{
+          if(!previews.has(k)){
+            if(spec.pack){
+              const original=await template(spec,THREE);
+              if(token!==version)return;
+              obj=fitClone(original,spec,spec,THREE);
+            }else obj=build({...spec,kind:k,x:0,z:0,yaw:0,id:"sample"},0,true);
+            previews.set(k,renderPreview(obj));
+          }
+          const img=new Image();img.alt="";img.src=previews.get(k);photo.replaceChildren(img);
+        }catch{
+          photo.textContent="Нет превью";
+        }finally{if(obj&&!spec.pack)dispose(obj)}
       });
-      results.append(button);
     }
-    if (!rows.length) {
-      const empty = document.createElement("p");
-      empty.className = "note";
-      empty.textContent = "Ничего не нашлось.";
-      results.append(empty);
-    }
+    pump();
   }
-
-  function show(kind, onChoose = arm) {
-    choose = onChoose;
-    const currentPack = kind?.split(":")[0];
-    pack = {pf:"polyfork",sh:"sweethome",lb:"ladybug"}[currentPack] || "sweethome";
-    search.value = "";
-    instructions.textContent = choose === arm ?
-      "Выберите модель, затем нажмите на пол. Щелчок по поставленному предмету открывает его размеры и поворот." :
-      "Выберите новую модель для этого предмета. Его место и поворот сохранятся.";
-    sheet.hidden = false;
-    open.setAttribute("aria-expanded","true");
-    draw();
-    search.focus();
+  for(const [key,title] of tabs){
+    const b=document.createElement("button");b.dataset.pack=key;b.textContent=title;
+    b.onclick=()=>{pack=key;page=0;draw()};$(".lib-tabs").append(b);
   }
-  function hide() {
-    sheet.hidden = true;
-    open.setAttribute("aria-expanded","false");
-    open.focus();
+  function show(kind,onChoose=arm){
+    choose=onChoose;
+    if(kind){pack=specs[kind]?.pack||"basic";page=0;select.value=search.value=""}
+    sheet.showModal();draw();$(".lib-head button").focus();
   }
-  open.addEventListener("click", () => show());
-  close.addEventListener("click", hide);
-  search.addEventListener("input", draw);
-  sheet.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      hide();
-    }
-  });
-
+  open.onclick=()=>show();
+  document.getElementById("items-open").onclick=()=>show();
+  $(".lib-head button").onclick=()=>sheet.close();
+  sheet.onclose=()=>{version++;queue=[];choose=arm};
+  sheet.onkeydown=e=>e.stopPropagation();
+  search.oninput=select.onchange=()=>{page=0;draw()};
+  $(".lib-pages button").onclick=()=>{page--;draw()};
+  $(".lib-pages button:last-child").onclick=()=>{page++;draw()};
   const legal = document.querySelector(".legal");
   if (legal && !legal.dataset.libraries) {
     legal.dataset.libraries = "1";
