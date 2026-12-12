@@ -9,6 +9,8 @@ const sources={
   './sweethome.js':read('packs/sweethome.js'),
   './packs/interior-libraries.mjs':read('packs/interior-libraries.mjs'),
   'three/addons/controls/OrbitControls.js':read('vendor/controls/OrbitControls.js'),
+  './gltf-exporter.js':read('gltf-exporter.js'),
+  './scene-detail.mjs':read('scene-detail.mjs'),
   './icons.js':read('icons.js'),
   './constructor-core.mjs':read('constructor-core.mjs'),
   './archive-layouts.mjs':read('archive-layouts.mjs')

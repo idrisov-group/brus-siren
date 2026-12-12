@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Конструктор — Сирень</title>
   <meta name="description" content="Эскиз дома из клеёного бруса на участке: стены, двери, окна, этажи, мебель и шкаф. Это рисунок витрины, не проект.">
-  <link rel="stylesheet" href="constructor.css?v=1212c">
+  <link rel="stylesheet" href="constructor.css?v=1212e">
 </head>
 <body>
 <div class="bench">
@@ -211,7 +211,7 @@
 <div class="stage">
  <canvas id="view" aria-label="Дом и участок 16 × 12 метров"></canvas>
  <div class="scene-title"><b id="area"></b> <span>Участок 16 × 12 м</span></div>
- <div class="camera"><button type="button" data-act="exterior" title="Показать весь дом" aria-pressed="false">Фасад</button><button type="button" data-act="orbit-l" title="Влево"><svg aria-hidden="true"
+ <div class="camera"><button type="button" data-act="light" title="Переключить день и вечер" aria-pressed="false">День</button><button type="button" data-act="exterior" title="Показать весь дом" aria-pressed="false">Фасад</button><button type="button" data-act="orbit-l" title="Влево"><svg aria-hidden="true"
   class="lucide lucide-rotate-ccw"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -426,6 +426,7 @@
 </svg>
 <span>С нуля</span></button></div>
  <details><summary>Как играть</summary><p>Выберите стену и протяните её по сетке. Щёлкните по стене, чтобы вставить дверь или окно. Выберите предмет и нажмите на пол. Перетаскивайте мебель, меняйте размеры и поворачивайте её клавишей R.</p><p>Камера вращается правой кнопкой. Shift задаёт шаг 15° при рисовании. Скачайте эскиз в JSON, чтобы открыть его на другом устройстве.</p><small>Эскиз для подбора планировки. Высота стен 2,7 м. Иконки Lucide, шрифт Pacifico.</small></details>
+ <button class="export-model" type="button" data-act="export-3d">Скачать 3D-модель · GLB</button>
  <a href="index.html#pismo" class="request">Обсудить дом <svg aria-hidden="true"
   class="lucide lucide-arrow-up-right"
   xmlns="http://www.w3.org/2000/svg"
@@ -461,5 +462,5 @@
 <script src="vendor/three.part-5.js?v=1212a"></script>
 <script src="vendor/three.part-6.js?v=1212a"></script>
 <script src="vendor/three.part-7.js?v=1212a"></script>
-<script src="studio.js?v=1212d"></script>
+<script src="studio.js?v=1212e"></script>
 </body></html>

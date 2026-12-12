@@ -141,3 +141,10 @@ header button,header .file{padding:9px}.history{gap:3px}.history button{flex-dir
   .bench>header .brand {font-size:20px}
   .bench>header {padding-inline:5px}
 }
+.flat [data-act="light"] {display:none}
+button[data-act="light"][aria-pressed="true"] {background:#ffe2cc;color:#703b35}
+@media(max-width:420px){
+  .camera {gap:3px}
+  .camera button {min-width:31px;padding:5px}
+}
+.export-model {width:100%;margin-top:12px;border-color:#e3d1e3;font-weight:600}

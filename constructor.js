@@ -1,3 +1,5 @@
+import { GLTFExporter } from "./gltf-exporter.js";
+import { createSceneDetails } from "./scene-detail.mjs";
 import { symbols } from "./icons.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -46,6 +48,7 @@ let measure = [];
 let pointer = null;
 let itemDrag = null;
 let showExterior = false;
+let lightMode = "day";
 
 let renderer, flat = false, flatPreview;
 try {
@@ -119,7 +122,8 @@ function frameHouse() {
 frameHouse();
 controls.update();
 
-scene.add(new THREE.HemisphereLight(0xfff8f4, 0xa49aac, 1.04));
+const ambient = new THREE.HemisphereLight();
+scene.add(ambient);
 const sun = new THREE.DirectionalLight(0xffeed7, 1.55);
 sun.position.set(-7, 12, 8);
 scene.add(sun);
@@ -130,6 +134,9 @@ sun.shadow.mapSize.set(1536,1536);
 Object.assign(sun.shadow.camera, {left:-14,right:14,top:14,bottom:-14});
 sun.shadow.normalBias = 0.025;
 sun.shadow.bias = -0.0004;
+
+const details = flat ? null : createSceneDetails(scene, renderer, sun, ambient);
+let palette = details?.apply(lightMode);
 
 const world = new THREE.Group();
 scene.add(world);
@@ -255,7 +262,7 @@ function addBox(parent, w, h, d, x, y, z, material) {
   return mesh;
 }
 
-function furnitureGroup(item, base) {
+function furnitureGroup(item, base, exporting = false) {
   const group = new THREE.Group();
   group.position.set(item.x, base, item.z);
   group.rotation.y = item.yaw;
@@ -263,10 +270,11 @@ function furnitureGroup(item, base) {
   const librarySpec = CATALOG[item.kind];
   if (librarySpec && librarySpec.pack) {
     attachLibraryModel(group, item, librarySpec, THREE, rebuild, setStatus);
+    if (exporting) return group;
     const mark = new THREE.Mesh(new THREE.BoxGeometry(item.w * 0.35, 0.03, 0.03), mat(0xe23e8c));
     mark.position.set(0, Math.min(item.h, 0.9), -item.d / 2 - 0.02);
     group.add(mark);
-    if (selected && selected.type === "furniture" && selected.id === item.id) {
+    if (!exporting && selected && selected.type === "furniture" && selected.id === item.id) {
       const lines = new THREE.LineSegments(
         new THREE.EdgesGeometry(new THREE.BoxGeometry(item.w, item.h, item.d)),
         new THREE.LineBasicMaterial({ color: 0xe23e8c })
@@ -352,7 +360,7 @@ function furnitureGroup(item, base) {
     }
     if (item.kind === "bed") addBox(group,item.w+.03,.08,item.d*.54,0,.42,-item.d*.17,blush);
   }
-  if (selected && selected.type === "furniture" && selected.id === item.id) {
+  if (!exporting && selected && selected.type === "furniture" && selected.id === item.id) {
     const lines = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(item.w, item.h, item.d)),
       new THREE.LineBasicMaterial({ color: 0xe23e8c })
@@ -363,7 +371,7 @@ function furnitureGroup(item, base) {
   return tag(group, { type: "furniture", id: item.id });
 }
 
-function wallGroup(wall, base) {
+function wallGroup(wall, base, exporting = false) {
   const group = new THREE.Group();
   group.position.set(wall.x1, 0, wall.z1);
   const dx = wall.x2 - wall.x1;
@@ -390,18 +398,14 @@ function wallGroup(wall, base) {
   }
   if (len - cursor > 0.02) spans.push([cursor, len, 0, WALL_H]);
   const style = archiveLayouts.find(model => model.id === state.archive);
-  const wood = mat(style?.siding || 0xeec49a);
+  const wood = mat(style?.siding || 0xeec49a, { map: details?.timber || null });
   for (const [a, b, y0, y1] of spans) {
     const mesh = addBox(group, b - a, y1 - y0, WALL_T, (a + b) / 2, base + (y0 + y1) / 2, 0, wood.clone());
     mesh.userData.cutaway = true;
-    wallMeshes.push(mesh);
-    if (style && b-a > .12) {
-      const groove = new THREE.Color(style.siding).multiplyScalar(.53);
-      for (let y = Math.ceil(y0 / .24) * .24; y < y1 - .02; y += .24) {
-        const seam = addBox(group,b-a,.008,.007,(a+b)/2,base+y,-WALL_T/2-.002,mat(groove));
-        seam.castShadow=false;
-        wallMeshes.push(seam);
-      }
+    if (!exporting) wallMeshes.push(mesh);
+    const uv = mesh.geometry.attributes.uv;
+    for (let i=0;i<uv.count;i++) {
+      uv.setXY(i, uv.getX(i) * (b-a)/2.5, (y0 + uv.getY(i)*(y1-y0))/2.1);
     }
   }
   for (const hole of holes) {
@@ -409,17 +413,32 @@ function wallGroup(wall, base) {
     hinge.position.set(hole.a, 0, 0);
     if (hole.opening.kind === "door") {
       const door = addBox(hinge, hole.opening.width * 0.92, DOOR_H, 0.05, hole.opening.width * 0.46, base + DOOR_H / 2, 0, mat(0x724569));
-      door.position.x = hole.opening.width * 0.46;
+      const brass = mat(0xbb8960,{roughness:.38,metalness:.5});
+      addBox(hinge,.13,.028,.055,hole.opening.width*.74,base+1.04,.043,brass);
+      addBox(hinge,.026,.028,.055,hole.opening.width*.8,base+1.04,-.043,brass);
       hinge.rotation.y = -0.55;
     } else {
-      addBox(hinge, hole.opening.width, hole.top - hole.sill, 0.04, hole.opening.width / 2, base + (hole.sill + hole.top) / 2, 0, mat(0xd7c6ff, { transparent: true, opacity: 0.55, roughness: 0.15 }));
+      const width = hole.opening.width;
+      const height = hole.top - hole.sill;
+      const bottom = base + hole.sill;
+      const middle = bottom + height/2;
+      const frame = mat(0xf4e9dc,{roughness:.68});
+      const glass = mat(0xa1bdcb,{transparent:true,opacity:.31,roughness:.12,depthWrite:false});
+      addBox(hinge,width-.07,height-.07,.018,width/2,middle,0,glass).castShadow = false;
+      for (const x of [.03,width/2,width-.03]) {
+        addBox(hinge,.045,height,.12,x,middle,0,frame);
+      }
+      for (const y of [bottom+.03,bottom+height-.03]) {
+        addBox(hinge,width,.045,.123,width/2,y,0,frame);
+      }
+      addBox(hinge,width+.10,.052,.28,width/2,bottom-.025,0,frame);
     }
     group.add(hinge);
     tag(hinge, { type: "opening", id: hole.opening.id, wallId: wall.id });
   }
   tag(group, { type: "wall", id: wall.id, ux, uz });
   wood.dispose();
-  if (selected && selected.type === "wall" && selected.id === wall.id) {
+  if (!exporting && selected && selected.type === "wall" && selected.id === wall.id) {
     const line = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(len, WALL_H, WALL_T + 0.02)),
       new THREE.LineBasicMaterial({ color: 0xe23e8c })
@@ -533,7 +552,7 @@ function addGrid() {
   ));
 }
 
-function addFloorSlab(bounds, base, below) {
+function addFloorSlab(parent, bounds, base, below) {
   const { minX, maxX, minZ, maxZ } = bounds;
   const surfaces = [];
   const stair = below?.furniture.find(item => item.kind === "stairs");
@@ -554,7 +573,7 @@ function addFloorSlab(bounds, base, below) {
     for (let i=0;i<steps;i++) {
       const dz = (z1-z0)/steps;
       const colors = [0xe3bc96,0xeac6a1,0xe5bd92,0xeac39d,0xe7c39e];
-      const plank = addBox(world,x1-x0,.08,dz-.006,(x0+x1)/2,base+.035,z0+dz*(i+.5),mat(colors[(i*7)%colors.length]));
+      const plank = addBox(parent,x1-x0,.08,dz-.006,(x0+x1)/2,base+.035,z0+dz*(i+.5),mat(colors[(i*7)%colors.length], {map:details?.timber || null}));
       plank.castShadow = false;
     }
   }
@@ -564,33 +583,77 @@ function rebuild() {
   disposeObject(world);
   world.clear();
   wallMeshes.length = 0;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mat(0xe6dfee));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mat(palette?.ground || 0xe6dfee, {map:details?.grass || null}));
   ground.rotation.x = -Math.PI / 2;
   ground.material.side = THREE.DoubleSide;
   world.add(ground);
   ground.receiveShadow = true;
-  const deck = new THREE.Mesh(new THREE.PlaneGeometry(LOT_W, LOT_D), mat(0xc4ded2));
+  const deck = new THREE.Mesh(new THREE.PlaneGeometry(LOT_W, LOT_D), mat(showExterior ? (palette?.ground || 0xc4ded2) : 0xc4ded2));
   deck.rotation.x = -Math.PI / 2;
   deck.position.y = 0.02;
   deck.material.side = THREE.DoubleSide;
   deck.receiveShadow = true;
   world.add(deck);
-  addGrid();
+  if (details) details.garden.visible = showExterior;
+  if (!showExterior) addGrid();
+  addStructure(world);
+  world.updateMatrixWorld(true);
+  pickRoot = world;
+}
+
+function addStructure(root, exporting = false) {
   const top = highestFloor();
-  const visibleTop = showExterior ? top : state.floorIndex;
+  const visibleTop = showExterior || exporting ? top : state.floorIndex;
   for (let index = 0; index <= visibleTop; index++) {
     const level = state.floors[index];
     const base = index * FLOOR_RISE;
+    const storey = new THREE.Group();
+    storey.name = "Floor_" + (index+1);
     const bounds = boundsOf(level.walls);
-    if (bounds) addFloorSlab(bounds, base, state.floors[index-1]);
-    for (const wall of level.walls) world.add(wallGroup(wall, base));
-    for (const item of level.furniture) world.add(furnitureGroup(item, base));
-    if (index === top && bounds && state.roof !== "none" && (showExterior || !(state.archive && state.cutaway))) {
-      addRoof(world, bounds, base + WALL_H);
+    if (bounds) addFloorSlab(storey, bounds, base, state.floors[index-1]);
+    for (const wall of level.walls) {
+      const object = wallGroup(wall, base, exporting);
+      object.name = "Wall_" + wall.id;
+      storey.add(object);
     }
+    for (const item of level.furniture) {
+      const object = furnitureGroup(item, base, exporting);
+      object.name = item.kind + "_" + item.id;
+      storey.add(object);
+    }
+    if (index === top && bounds && state.roof !== "none" && (exporting || showExterior || !(state.archive && state.cutaway))) {
+      addRoof(storey, bounds, base + WALL_H);
+    }
+    root.add(storey);
   }
-  world.updateMatrixWorld(true);
-  pickRoot = world;
+}
+
+async function exportScene(button) {
+  if (!state.floors.some(level => level.walls.length || level.furniture.length)) {
+    setStatus("Поставьте стену или предмет перед экспортом.");
+    return;
+  }
+  const root = new THREE.Group();
+  root.name = state.archive || "Siren_House";
+  button.disabled = true;
+  setStatus("Собирается файл 3D-модели…");
+  try {
+    addStructure(root,true);
+    const data = await new GLTFExporter().parseAsync(root,{binary:true,maxTextureSize:1024});
+    const url = URL.createObjectURL(new Blob([data],{type:"model/gltf-binary"}));
+    const link = document.createElement("a");
+    link.href=url;
+    link.download=root.name+".glb";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    setStatus("Модель GLB скачана. Для редактирования в «Сирени» сохраните также эскиз JSON.");
+  } catch (error) {
+    console.warn("GLB export",error);
+    setStatus("Не удалось собрать GLB. Эскиз можно сохранить в JSON.");
+  } finally {
+    button.disabled = false;
+    disposeObject(root);
+  }
 }
 
 const camPoint = new THREE.Vector3();
@@ -614,6 +677,7 @@ function applyCutaway() {
     mesh.material.opacity = fade ? 0.13 : 1;
     mesh.material.transparent = fade;
     mesh.material.depthWrite = !fade;
+    mesh.castShadow = !fade;
   }
 }
 
@@ -1227,6 +1291,15 @@ document.body.addEventListener("click", (event) => {
   const act = button.dataset.act;
   if (act === "undo") undoOnce();
   if (act === "redo") redoOnce();
+  if (act === "export-3d") void exportScene(button);
+  if (act === "light" && details) {
+    lightMode = lightMode === "day" ? "evening" : "day";
+    palette = details.apply(lightMode);
+    button.textContent = palette.label;
+    button.setAttribute("aria-pressed", String(lightMode === "evening"));
+    rebuild();
+    setStatus(lightMode === "evening" ? "Вечерний свет." : "Дневной свет.");
+  }
   if (act === "exterior") {
     showExterior = !showExterior;
     if (showExterior) setTool("camera");
