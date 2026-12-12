@@ -6,7 +6,11 @@
   <title>Конструктор — Сирень</title>
   <meta name="description" content="Эскиз дома из клеёного бруса на участке: стены, двери, окна, этажи, мебель и шкаф. Это рисунок витрины, не проект.">
   <link rel="stylesheet" href="constructor.css?v=1212views">
-<link rel="stylesheet" href="life.css?v=life1"></head>
+<link rel="stylesheet" href="life.css?v=life1"><style>
+.camera button:has(kbd){position:relative}
+.camera kbd{position:absolute;right:0;bottom:0;font:700 11px/15px system-ui;background:#522853;color:white;border-radius:4px;min-width:15px;pointer-events:none}
+.flat .camera{display:flex}.flat .camera button:not(:has(kbd)){display:none}
+</style></head>
 <body>
 <div class="bench">
 <header>
@@ -212,7 +216,7 @@
 <div class="stage">
  <canvas id="view" aria-label="Дом и участок 16 × 12 метров"></canvas>
  <div class="scene-title"><b id="area"></b> <span>Участок 16 × 12 м</span></div>
- <div class="camera"><button type="button" data-act="light" title="День → Вечер → Ночь" aria-pressed="false">День</button><button type="button" data-act="cutaway" aria-label="Вид стен"></button><button type="button" data-act="orbit-l" title="Влево"><svg aria-hidden="true"
+ <div class="camera"><button type="button" data-act="light" title="День → Вечер → Ночь" aria-pressed="false">День</button><button type="button" data-act="cutaway" aria-label="Вид стен"></button><button type="button" data-act="orbit-l" aria-label="Повернуть влево · Z" aria-keyshortcuts="Z" title="Влево · Z — поворот при установке"><svg aria-hidden="true"
   class="lucide lucide-rotate-ccw"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -227,8 +231,8 @@
   <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
   <path d="M3 3v5h5" />
 </svg>
-<span>Влево</span></button>
-<button type="button" data-act="orbit-r" title="Вправо"><svg aria-hidden="true"
+<span>Влево</span><kbd>Z</kbd></button>
+<button type="button" data-act="orbit-r" aria-label="Повернуть вправо · X" aria-keyshortcuts="X" title="Вправо · X — поворот при установке"><svg aria-hidden="true"
   class="lucide lucide-rotate-cw"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -243,7 +247,7 @@
   <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
   <path d="M21 3v5h-5" />
 </svg>
-<span>Вправо</span></button>
+<span>Вправо</span><kbd>X</kbd></button>
 <button type="button" data-act="zoom-out" title="Отдалить"><svg aria-hidden="true"
   class="lucide lucide-minus"
   xmlns="http://www.w3.org/2000/svg"
@@ -359,7 +363,7 @@
 </svg>
 <span>Крыша</span></button></div>
  <h2>Обстановка</h2>
- <p class="note">Откройте категорию, выберите предмет и нажмите на пол.</p>
+ <p class="note">Выберите предмет и наведите на пол. Z — влево, X — вправо. Щелчок — поставить.</p>
  <div id="catalog"></div>
  <div id="inspector"></div>
  <details><summary>План этажа</summary><canvas id="plan" width="560" height="420" aria-label="План"></canvas></details>
@@ -408,7 +412,7 @@
   <path d="M21 14v1" />
 </svg>
 <span>С нуля</span></button></div>
- <details><summary>Как играть</summary><p>Выберите стену и протяните её по сетке. Щёлкните по стене, чтобы вставить дверь или окно. Выберите предмет и нажмите на пол. Перетаскивайте мебель, меняйте размеры и поворачивайте её клавишей R.</p><p>Камера вращается правой кнопкой. Alt задаёт шаг 15° при рисовании. В «Сносе» потяните рамку для выбора группы. Shift при движении мыши сразу удаляет объекты. Отмена возвращает весь проход. Скачайте эскиз в JSON, чтобы открыть его на другом устройстве.</p><small>Эскиз для подбора планировки. Высота стен 2,7 м. Иконки Lucide, шрифт Pacifico.</small></details>
+ <details><summary>Как играть</summary><p>Выберите стену и протяните её по сетке. Щёлкните по стене, чтобы вставить дверь или окно. Ведите полупрозрачный предмет по участку. Z — поворот влево, X — вправо. Нажмите, чтобы поставить. Esc — отмена. Перетаскивайте мебель, меняйте размеры и поворачивайте её клавишей R.</p><p>Камера вращается правой кнопкой. Alt задаёт шаг 15° при рисовании. В «Сносе» потяните рамку для выбора группы. Shift при движении мыши сразу удаляет объекты. Отмена возвращает весь проход. Скачайте эскиз в JSON, чтобы открыть его на другом устройстве.</p><small>Эскиз для подбора планировки. Высота стен 2,7 м. Иконки Lucide, шрифт Pacifico.</small></details>
  <button class="export-model" type="button" data-act="export-3d">Скачать 3D-модель · GLB</button>
  <a href="index.html#pismo" class="request">Обсудить дом <svg aria-hidden="true"
   class="lucide lucide-arrow-up-right"
@@ -445,5 +449,5 @@
 <script src="vendor/three.part-5.js?v=1212a"></script>
 <script src="vendor/three.part-6.js?v=1212a"></script>
 <script src="vendor/three.part-7.js?v=1212a"></script>
-<script src="studio.js?v=life1"></script>
+<script src="studio.js?v=arrival13"></script>
 </body></html>

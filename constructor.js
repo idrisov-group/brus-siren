@@ -83,6 +83,12 @@ try {
       const {left,top,scale}=planBox();
       ctx.clearRect(0,0,display.width,display.height);
       ctx.drawImage(plan,left,top,plan.width*scale,plan.height*scale);
+      if(draft){
+        const point=planPoint(draft.x,draft.z),w=scale*draft.w*(plan.width-36)/LOT_W,d=scale*draft.d*(plan.height-36)/LOT_D;
+        ctx.save();ctx.translate(left+scale*point.x,top+scale*point.y);ctx.rotate(-draft.yaw);
+        ctx.fillStyle="rgba(205,45,130,.43)";ctx.fillRect(-w/2,-d/2,w,d);
+        ctx.fillStyle="#882157";ctx.fillRect(-w*.2,-d/2,w*.4,3);ctx.restore();
+      }
       if(flatPreview){
         const [a,b]=flatPreview.map(p=>planPoint(p.x,p.z));
         ctx.strokeStyle="#da307a"; ctx.lineWidth=4;
@@ -202,6 +208,7 @@ function floor() {
 }
 
 function setStatus(text) {
+  if(tool==="furniture"&&text.endsWith("для установки"))text=text.split(" · ")[0]+" · Z / X — поворот · клик — поставить";
   statusEl.textContent = (flat?"План 2D · ":"")+text;
 }
 
@@ -736,6 +743,8 @@ function addFloorSlab(parent, bounds, base, below) {
 }
 
 function rebuild() {
+  const shown=draft;
+  if(shown)clearGhost();
   retainModels(state.floors.flatMap(level=>level.furniture),CATALOG);
   disposeObject(world);
   world.clear();
@@ -755,6 +764,7 @@ function rebuild() {
   addStructure(world);
   world.updateMatrixWorld(true);
   pickRoot = world;life?.sync();
+  if(shown && cursor && !life?.active && !itemDrag)hoverAt(cursor);
 }
 
 let contactMap;
@@ -1088,7 +1098,92 @@ function showPreview(a, b) {
   preview.rotation.y = yawForLocalXAlong(dx, dz);
 }
 
+// Drafts are scene siblings of world, never part of picking, history or export.
+let phantom=null, draft=null, cursor=null, turn=null, wallAngle=null;
+function clearGhost(){
+  draft=null;
+  if(!phantom)return;
+  scene.remove(phantom);
+  phantom.traverse(m=>{
+    if(!m.userData.libraryShared)m.geometry?.dispose();
+    if(m.material)for(const material of [].concat(m.material))material.dispose();
+  });
+  phantom=null;
+}
+function ghostAt(item,opening=false){
+  draft=item;
+  if(flat)return;
+  if(phantom?.name!==item.kind){
+    clearGhost();draft=item;
+    if(opening){
+      phantom=new THREE.Group();
+      const h=item.h,w=item.w;
+      addBox(phantom,w,h,WALL_T+.06,0,h/2,0,mat(0x76d6ee));
+      for(const x of [-1,1])addBox(phantom,.055,h,WALL_T+.09,x*w/2,h/2,0,mat(0xfff4da));
+      for(const y of [0,h])addBox(phantom,w,.055,WALL_T+.09,0,y,0,mat(0xfff4da));
+    }else phantom=furnitureGroup(item,0,true);
+    phantom.name=item.kind;
+    phantom.traverse(m=>{
+      m.castShadow=false;m.receiveShadow=false;
+      if(!m.material)return;
+      const fade=original=>{
+        const v=m.userData.libraryShared?original.clone():original;
+        v.transparent=true;v.opacity=.43;v.depthWrite=false;
+        if(opening)v.depthTest=false;
+        return v;
+      };
+      m.material=Array.isArray(m.material)?m.material.map(fade):fade(m.material);
+      m.renderOrder=4;
+    });
+    scene.add(phantom);
+  }
+  phantom.visible=true;
+  phantom.position.set(item.x,state.floorIndex*FLOOR_RISE+(item.sill||0),item.z);
+  phantom.rotation.y=item.yaw;
+}
+function wallEnd(p,a,alt){
+  if(wallAngle===null)return snapWallEnd(p,floor().walls,a,HALF_W,HALF_D,false,alt).point;
+  const length=Math.round(Math.hypot(p.x-a.x,p.z-a.z)*4)/4;
+  return {x:Math.max(-HALF_W,Math.min(HALF_W,a.x+Math.cos(wallAngle)*length)),
+          z:Math.max(-HALF_D,Math.min(HALF_D,a.z-Math.sin(wallAngle)*length))};
+}
+function hoverAt(e){
+  cursor=e;
+  const p=groundAt(e);
+  if(!p||life.active||e.shiftKey){hidePreview();return}
+  if(tool==='wall'){
+    const a=pointer?.anchor||chain||snapWallEnd(p,floor().walls,null).point;
+    const angle=wallAngle??0;
+    const b=chain||pointer?.anchor?wallEnd(p,a,e.altKey):{x:a.x+Math.cos(angle),z:a.z-Math.sin(angle)};
+    showPreview(a,b);
+  }else if(tool==='furniture'){
+    if(!itemDrag&&firstHit(e)?.pick.type==='furniture'){hidePreview();return}
+    ghostAt(makeItem(armed,p.x,p.z));
+  }else if(tool==='door'||tool==='window'){
+    const hit=firstHit(e),wall=floor().walls.find(w=>w.id===(hit?.pick.wallId||hit?.pick.id));
+    const o=wall&&openingAt(wall,tool,hit.point);
+    if(!o){hidePreview();return}
+    const dx=wall.x2-wall.x1,dz=wall.z2-wall.z1;
+    ghostAt({kind:tool,x:wall.x1+dx*o.t,z:wall.z1+dz*o.t,w:o.width,d:WALL_T,
+      sill:tool==='door'?0:WIN_SILL,h:tool==='door'?DOOR_H:WIN_TOP-WIN_SILL,yaw:yawForLocalXAlong(dx,dz)},true);
+  }
+}
+function turnDraft(dir){
+  const step=dir*Math.PI/2;
+  if(tool==='furniture'){
+    turn=Math.atan2(Math.sin((turn??draft?.yaw??0)+step),Math.cos((turn??draft?.yaw??0)+step));
+    if(itemDrag&&draft)ghostAt({...draft,yaw:turn});
+    else if(cursor)hoverAt(cursor);
+  }else if(tool==='wall'){
+    wallAngle=(wallAngle??(preview.visible?preview.rotation.y:0))+step;
+    if(cursor)hoverAt(cursor);
+  }else return false;
+  setStatus('Z — влево · X — вправо · щелчок для установки');
+  return true;
+}
+
 function hidePreview() {
+  clearGhost();cursor=null;
   flatPreview=null;
   preview.visible = false;
 }
@@ -1178,7 +1273,7 @@ function tryOpening(kind, wallId, point) {
   setStatus(kind === "door" ? "Дверь врезана в стену." : "Окно врезано в стену.");
 }
 
-function placeItem(kind, x, z) {
+function makeItem(kind, x, z) {
   const spec = CATALOG[kind];
   if (!spec) return;
   let item = {
@@ -1186,9 +1281,14 @@ function placeItem(kind, x, z) {
     w: spec.w, d: spec.d, h: spec.h,
     snap: Boolean(spec.snap), shelves: spec.shelves || 0, doors: spec.doors || 0,
   };
-  if (item.snap) item = snapFurniture(item, floor().walls);
+  if (item.snap && turn===null) item = snapFurniture(item, floor().walls);
+  if(turn!==null)item.yaw=turn;
   item.x = Math.max(-HALF_W + 0.3, Math.min(HALF_W - 0.3, item.x));
   item.z = Math.max(-HALF_D + 0.3, Math.min(HALF_D - 0.3, item.z));
+  return item;
+}
+function placeItem(kind,x,z){
+  const item=makeItem(kind,x,z),spec=CATALOG[kind];
   remember();
   item.id = uid();
   floor().furniture.push(item);
@@ -1252,6 +1352,7 @@ function redoOnce() {
 }
 
 function focusFloor(force) {
+  chain=wallAngle=null;hidePreview();
   const y = state.floorIndex * FLOOR_RISE + 1.5;
   if (!force && Math.abs(controls.target.y - y) < 0.001) return;
   const dy = y - controls.target.y;
@@ -1279,12 +1380,13 @@ function dolly(factor) {
 function setTool(next) {
   if(flat && next==="camera") return;
   if(next==="furniture") document.querySelector(".panel").scrollTop=0;
+  turn=wallAngle=null;
   tool = next;
   chain = null;
   hidePreview();
   refreshChrome();
   const names = { wall: "Стена", door: "Дверь", window: "Окно", furniture: "Мебель", measure: "Рулетка", delete: "Снос", camera: "Камера" };
-  setStatus(names[next] + ".");
+  setStatus(next==="furniture"||next==="wall"?names[next]+" · Z / X — поворот · Esc — отмена":names[next]+".");
 }
 
 function onPointerDown(event) {
@@ -1301,14 +1403,16 @@ function onPointerDown(event) {
     y: event.clientY,
     ground,
     hit,
+    hadChain: Boolean(chain),
     moved: false,
     anchor: null,
   };
+  if(ground && !event.shiftKey)hoverAt(event);
   if (tool === "furniture" && hit && hit.pick.type === "furniture" && ground) {
     const item = floor().furniture.find((entry) => entry.id === hit.pick.id);
     if (item) {
       selected = { type: "furniture", id: item.id };
-      itemDrag = { id: item.id, dx: item.x - ground.x, dz: item.z - ground.z, remembered: false };
+      turn=null; itemDrag = { id: item.id, dx: item.x - ground.x, dz: item.z - ground.z, remembered: false };
       renderInspector();
     }
   } else itemDrag = null;
@@ -1316,6 +1420,7 @@ function onPointerDown(event) {
 
 function onPointerMove(event) {
   if(life.active)return;
+  if(!pointer && event.buttons){hidePreview();return}
   if(!pointer && event.isPrimary && event.shiftKey && event.pointerType==="mouse" && !event.buttons && !event.ctrlKey&&!event.metaKey&&!event.altKey&&!document.querySelector("dialog[open],input:focus,textarea:focus,select:focus")){
     life.clearBox();chain=null;hidePreview();
     const keep=sweeping;sweeping=true;
@@ -1325,12 +1430,7 @@ function onPointerMove(event) {
   }
   if(!event.shiftKey&&sweeping)endSweep();
   if (!pointer || event.pointerId !== pointer.id) {
-    if (tool === "wall" && chain && !pointer) {
-      const ground = groundAt(event);
-      if (!ground) return;
-      const end = snapWallEnd(ground, floor().walls, chain, HALF_W, HALF_D, false, event.altKey).point;
-      showPreview(chain, end);
-    }
+    if(!pointer && !event.buttons && !event.shiftKey)hoverAt(event);
     return;
   }
   if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < 5) return;
@@ -1340,39 +1440,42 @@ function onPointerMove(event) {
   if (!ground) return;
   if (tool === "wall") {
     if (!pointer.anchor) pointer.anchor = chain ? { ...chain } : snapWallEnd(pointer.ground || ground, floor().walls, null).point;
-    const end = snapWallEnd(ground, floor().walls, pointer.anchor, HALF_W, HALF_D, false, event.altKey).point;
+    cursor=event; const end=wallEnd(ground,pointer.anchor,event.altKey);
     showPreview(pointer.anchor, end);
     setStatus("Стена " + Math.hypot(end.x - pointer.anchor.x, end.z - pointer.anchor.z).toFixed(2) + " м.");
   } else if (itemDrag && tool === "furniture") {
     const item = floor().furniture.find((entry) => entry.id === itemDrag.id);
     if (!item) return;
-    if (!itemDrag.remembered) {
-      remember();
-      itemDrag.remembered = true;
+    if(!itemDrag.moving){
+      itemDrag.moving=true;
+      world.traverse(m=>{if(m.userData.itemId===item.id){itemDrag.node=m;m.visible=false}});
     }
-    item.x = Math.max(-HALF_W + 0.3, Math.min(HALF_W - 0.3, ground.x + itemDrag.dx));
-    item.z = Math.max(-HALF_D + 0.3, Math.min(HALF_D - 0.3, ground.z + itemDrag.dz));
-    const base = state.floorIndex * FLOOR_RISE;
-    world.traverse((child) => {
-      if (child.userData.itemId === item.id) child.position.set(item.x, base, item.z);
-    });
+    let next={...item,x:Math.max(.3-HALF_W,Math.min(HALF_W-.3,ground.x+itemDrag.dx)),
+      z:Math.max(.3-HALF_D,Math.min(HALF_D-.3,ground.z+itemDrag.dz))};
+    if(turn!==null)next.yaw=turn;
+    else if(next.snap)next=snapFurniture(next,floor().walls);
+    ghostAt(next);
+  }else if(['door','window','furniture'].includes(tool)){
+    hoverAt(event);
   }
 }
 
 function onPointerUp(event) {
   if (!pointer || event.pointerId !== pointer.id) return;
-  const snapshot = pointer;
+  const snapshot = pointer,placed=draft;
+  if(itemDrag?.node)itemDrag.node.visible=true;
+  if(snapshot.moved && (tool==="door"||tool==="window"))snapshot.hit=firstHit(event);
   pointer = null;
   if(tool==="delete"&&snapshot.moved)return life.box(snapshot,event,true);
   hidePreview();
   const ground = groundAt(event) || snapshot.ground;
   if (tool === "wall" && ground) {
     if (snapshot.moved && snapshot.anchor) {
-      const end = snapWallEnd(ground, floor().walls, snapshot.anchor, HALF_W, HALF_D, false, event.altKey).point;
+      const end = wallEnd(ground,snapshot.anchor,event.altKey);
       tryPlaceWall(snapshot.anchor, end);
       chain = null;
     } else {
-      const end = snapWallEnd(ground, floor().walls, chain, HALF_W, HALF_D, false, event.altKey).point;
+      const end = chain?wallEnd(ground,chain,event.altKey):snapWallEnd(ground,floor().walls,null).point;
       if (!chain) {
         chain = end;
         setStatus("Начало стены. Второй щелчок продолжает, короткий щелчок заканчивает.");
@@ -1381,6 +1484,7 @@ function onPointerUp(event) {
         setStatus("Цепочка закончена.");
       } else if (tryPlaceWall(chain, end)) chain = end;
     }
+    if(!chain||snapshot.hadChain)wallAngle=null;
     return;
   }
   if ((tool === "door" || tool === "window") && snapshot.hit && (snapshot.hit.pick.type === "wall" || snapshot.hit.pick.type === "opening")) {
@@ -1408,21 +1512,17 @@ function onPointerUp(event) {
     return;
   }
   if (tool === "furniture") {
-    if (itemDrag && itemDrag.remembered) {
-      const item = floor().furniture.find((entry) => entry.id === itemDrag.id);
-      if (item && item.snap) {
-        const snapped = snapFurniture(item, floor().walls);
-        item.x = snapped.x;
-        item.z = snapped.z;
-        item.yaw = snapped.yaw;
-      }
+    if (itemDrag?.moving && placed) {
+      const item=floor().furniture.find(e=>e.id===itemDrag.id);
+      if(item){remember();Object.assign(item,placed)}
+      turn=null;
       itemDrag = null;
       publish();
       setStatus("Предмет сдвинут.");
       return;
     }
     itemDrag = null;
-    if (!snapshot.moved && ground && !(snapshot.hit && snapshot.hit.pick.type === "furniture")) placeItem(armed, ground.x, ground.z);
+    if (ground && firstHit(event)?.pick.type!=="furniture" && snapshot.hit?.pick.type!=="furniture") placeItem(armed,ground.x,ground.z);
     else if (snapshot.hit && snapshot.hit.pick.type === "furniture") {
       selected = { type: "furniture", id: snapshot.hit.pick.id };
       rebuild();
@@ -1484,8 +1584,8 @@ document.body.addEventListener("click", (event) => {
     setStatus(palette.label);
   }
   if (act === "cutaway") changeView((view+1)%4);
-  if (act === "orbit-l") orbitYaw(0.25);
-  if (act === "orbit-r") orbitYaw(-0.25);
+  if (act === "orbit-l" && !turnDraft(1)) orbitYaw(0.25);
+  if (act === "orbit-r" && !turnDraft(-1)) orbitYaw(-0.25);
   if (act === "zoom-in") dolly(0.82);
   if (act === "zoom-out") dolly(1.22);
   if (act === "floor-down" && state.floorIndex > 0) {
@@ -1544,8 +1644,13 @@ document.getElementById("upload").addEventListener("change", async (event) => {
 window.addEventListener("keydown", (event) => {
   if(life.active||document.querySelector("dialog[open]"))return;
   if(event.key==="Escape")life.clearBox();
+  if(event.key==="Shift"&&!pointer)hidePreview();
   if(event.key==="Shift"&&!event.target.matches("input,textarea,select")){document.body.classList.add("sweep");setStatus("Shift · снос под курсором. Отмена вернёт весь проход.")}
   if (event.target.matches("input, textarea, select")) return;
+  if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey&&["KeyZ","KeyX"].includes(event.code)){
+    if(!event.repeat&&turnDraft(event.code==="KeyZ"?1:-1))event.preventDefault();
+    return;
+  }
   const map = { Digit1: "wall", Digit2: "door", Digit3: "window", Digit4: "furniture", Digit5: "measure", Digit6: "delete", Digit7: "camera" };
   if (map[event.code]) setTool(map[event.code]);
   if ((event.metaKey || event.ctrlKey) && event.code === "KeyZ") {
@@ -1557,6 +1662,7 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     redoOnce();
   }
+  if(event.code==="KeyR"&&draft)return;
   if (event.code === "KeyR") {
     const item = floor().furniture.find((entry) => selected && selected.type === "furniture" && entry.id === selected.id);
     if (!item) return;
@@ -1565,6 +1671,9 @@ window.addEventListener("keydown", (event) => {
     publish();
   }
   if (event.code === "Escape") {
+    if(itemDrag?.node)itemDrag.node.visible=true;
+    pointer=itemDrag=turn=wallAngle=null;
+    if(tool==="furniture"||tool==="wall"||tool==="window"||tool==="door")setTool(flat?"measure":"camera");
     chain = null;
     hidePreview();
     setStatus("Построение остановлено.");
@@ -1587,11 +1696,17 @@ window.addEventListener("keydown", (event) => {
 function endSweep(){document.body.classList.remove("sweep");if(sweeping)setStatus("Снесено. Шаг назад вернёт весь проход.");sweeping=life.swept=false}
 window.addEventListener("keyup",e=>{if(e.key==="Shift")endSweep()});
 window.addEventListener("blur",endSweep);
+canvas.addEventListener("pointerleave",e=>{
+  if(!pointer && !e.relatedTarget?.closest?.(".camera"))hidePreview();
+});
+document.querySelector(".camera").addEventListener("pointerleave",e=>{
+  if(!pointer && e.relatedTarget!==canvas)hidePreview();
+});
 canvas.addEventListener("pointerdown", onPointerDown);
 canvas.addEventListener("pointermove", onPointerMove);
 canvas.addEventListener("pointerup", onPointerUp);
 canvas.addEventListener("pointercancel", () => {
-  life.clearBox();if (itemDrag?.remembered) undoOnce();
+  life.clearBox();if(itemDrag?.node)itemDrag.node.visible=true;
   pointer = itemDrag = null;
   hidePreview();
 });
