@@ -35,6 +35,7 @@ const RU = [
   [/кроват/i, "bed"],
   [/диван/i, "sofa"],
   [/кресл/i, "armchair"],
+  [/текстил|штор/i,"curtain"],[/транспорт/i,"vehicle"],[/посуд/i,"dish"],[/ваз/i,"vase"],
   [/стул/i, "chair"],
   [/стол/i, "table"],
   [/шкаф/i, "wardrobe"],
@@ -232,16 +233,24 @@ function matches(item, query) {
   return Boolean(extra && hay.includes(extra[1]));
 }
 
+// One shared classification for the sidebar, picker and replacements.
 const groups = [
- ["Техника",/телевиз|television|\btv\b|computer|monitor|fridge|microwave|refrigerator|laptop|oven|washer|speaker|stereo|printer|console/i],
- ["Мягкая мебель",/sofa|chair|seat|stool|couch|bench|pouf|диван|стул|кресл|скам/i],
- ["Спальня",/bed|кроват|тумбоч/i],
- ["Столы",/desk|table|стол/i],
- ["Хранение",/shel|cabinet|wardrobe|dresser|bookcase|closet|шкаф|полк|комод/i],
- ["Свет",/light|lamp|lantern|торшер|люстр/i],
- ["Ванная",/bath|toilet|sink|shower|ванн|душ|унитаз/i],
- ["Сад",/tree|plant|flower|palm|bush|кашпо|растен/i],
- ["Строительство",/лестниц|террас|stair|roof|wall|door|window|дом |вилла/i]
+ ["Техника",/телевиз|television|\btv\b|computer|monitor|fridge|microwave|refrigerator|laptop|\boven\b|washer|speaker|stereo|printer|console|phone|radio|camera/i,"M2 5h20v13H2zM7 21h10M12 18v3"],
+ ["Диваны",/sofa|couch|bench|pouf|диван|скам|loveseat/i,"sofa"],
+ ["Стулья",/chair|seat|stool|стул|кресл/i,"chair"],
+ ["Спальня",/\bbed|кроват|тумбоч|pillow|mattress/i,"bed"],
+ ["Столы",/desk|table\b|стол/i,"table"],
+ ["Хранение",/shel[fv]|cabinet|wardrobe|dresser|bookcase|closet|шкаф|полк|комод|drawer|locker|rack\b/i,"wardrobe"],
+ ["Кухня",/кух|kitchen|cook|coffee|kettle|dish|plate\b|glass\b|mug\b|pan\b|bowl|bottle|food|pizza|kitchenware/i,"M4 10h16v9H4zM2 10h20M6 7h12M10 7V5h4v2M8 2v1m8-1v1"],
+ ["Ванная",/bath|toilet|sink|shower|ванн|душ|унитаз|towel|basin/i,"M2 12h20M4 12v3q0 4 4 4h8q4 0 4-4v-3M5 12V5q0-5 5-1l1 1M9 7l4-4M7 19l-1 2m11-2 1 2"],
+ ["Свет",/light|lamp|lantern|торшер|люстр|chandelier/i,"lamp"],
+ ["Декор",/mirror|vase|painting|clock|frame|poster|picture|canvas|statue|sculpture|book|candle|декор|зеркал|картин/i,"M3 3h18v18H3zM3 16l6-6 6 6 3-3 3 3M15 7h1v1h-1z"],
+ ["Текстиль",/rug\b|carpet|curtain|blanket|cushion|ков[её]р|штор|fabric|tapestry|flag\b/i,"M5 5h14v14H5zM8 12l4-4 4 4-4 4zM7 2v3m5-3v3m5-3v3M7 19v3m5-3v3m5-3v3"],
+ ["Сад",/tree|plant|flower|palm|bush|кашпо|растен|garden|grass|pine\b|shrub|fern|cactus|rock\b/i,"plant"],
+ ["Стройка",/лестниц|террас|stair|roof|wall|door|window|fence|floor|plank|beam|brick|column|gate\b|ladder/i,"M2 20h20V5h-6v5h-5v5H6v5M2 14L13 3M7 3h6v6"],
+ ["Здания",/house|building|tower|hut\b|cabin\b|shop\b|barn\b|hotel\b|дом |вилла|castle|temple/i,"M3 11l9-8 9 8M5 10v11h14V10M10 21v-7h4v7"],
+ ["Транспорт",/\bcar\b|truck|vehicle|boat|plane\b|bike|train\b|van\b|bus\b|sedan|wagon|taxi|ship\b|helicopter|bicycle/i,"M3 11l3-6h12l3 6v7H3zM3 11h18M6 14h2m8 0h2M5 18v2m14-2v2"],
+ ["Прочее",/.*/,"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.5 14v7M14 17.5h7"]
 ];
 const previews = new Map();
 const downloads = new Map();
@@ -261,32 +270,32 @@ function template(spec, THREE) {
   return downloads.get(spec.url);
 }
 
-export function mountInteriorLibraries({catalog,setStatus,arm,specs,THREE,build,dispose}) {
+export function mountInteriorLibraries({catalog,symbols,setStatus,arm,specs,THREE,build,dispose}) {
   const open=document.createElement("button");
   open.className="library-open";
-  open.textContent="Библиотека предметов";
-  catalog.before(open);
+  open.textContent="Все предметы";
+  catalog.after(open);
   const sheet=document.createElement("dialog");
   sheet.className="lib-sheet";
-  sheet.setAttribute("aria-label","Библиотека предметов");
+  sheet.setAttribute("aria-label","Все предметы");
   document.body.append(sheet);
   sheet.innerHTML=`
-    <div class="lib-head"><h2>Библиотека предметов</h2><button aria-label="Закрыть библиотеку">✕</button></div>
+    <div class="lib-head"><h2>Все предметы</h2><button aria-label="Закрыть библиотеку">✕</button></div>
     <div class="lib-filters">
       <input type="search" placeholder="Телевизор, диван, стол…" aria-label="Поиск модели">
-      <select aria-label="Категория"><option value="">Все категории</option></select>
+      <select aria-label="Источник моделей"></select>
     </div>
-    <div class="lib-tabs"></div>
+    <div class="lib-tabs" role="group" aria-label="Категории"></div>
     <select aria-label="Набор Polyfork" hidden style="flex:none;padding:8px;border:1px solid #e8dbe2;border-radius:12px;background:white;color:inherit"><option value="">Все наборы Polyfork</option></select>
     <div class="lib-results"></div>
     <div class="lib-pages"><button aria-label="Предыдущая страница">←</button><span aria-live="polite"></span><button aria-label="Следующая страница">→</button></div>
     <p class="note"></p>`;
   const $=q=>sheet.querySelector(q);
   const search=$("input"), select=$("select"), grid=$(".lib-results");
-  for(const name of [...groups.map(g=>g[0]),"Прочее"])select.add(new Option(name,name));
+  let filter="";
   const kits=$("[aria-label='Набор Polyfork']");
   for(const name of [...new Set(polyfork.map(i=>i.kit))].sort())kits.add(new Option(name,name));
-  const tabs=[["all","Все"],["liked","♥ Избранное"],["basic","Сирень"],["sweethome","Sweet Home"],["polyfork","Polyfork"],["ladybug","Дома"]];
+  const tabs=[["all","Все источники"],["liked","♥ Избранное"],["basic","Сирень"],["sweethome","Sweet Home"],["polyfork","Polyfork"],["ladybug","Дома"]];
   let likes=new Set(),page=0,pack="all",choose=arm,version=0,renderer;
   try{likes=new Set(JSON.parse(localStorage.getItem("siren-favorites")||"[]"))}catch{}
   const keys=[...new Set(["tv",...Object.keys(specs).filter(k=>!specs[k].pack||k.startsWith("sh:")),...STARTERS.map(id=>"pf:"+id),...Object.keys(specs)])].filter(k=>specs[k]);
@@ -326,12 +335,12 @@ export function mountInteriorLibraries({catalog,setStatus,arm,specs,THREE,build,
   function draw(){
     const token=++version;
     queue=[];
-    for(const b of $(".lib-tabs").children)b.setAttribute("aria-pressed",String(b.dataset.pack===pack));
+    for(const b of $(".lib-tabs").children)b.setAttribute("aria-pressed",String(b.dataset.category===filter));
     kits.hidden=pack!=="polyfork";
     const q=search.value.trim().toLowerCase();
     const found=entries.filter(({k,spec,en,category})=>
       (pack==="all"||(pack==="liked"?likes.has(k):(spec.pack||"basic")===pack))&&
-      (kits.hidden||!kits.value||kits.value===spec.kit)&&(!select.value||category===select.value)&&matches({...spec,id:k,en},q));
+      (kits.hidden||!kits.value||kits.value===spec.kit)&&(!filter||category===filter)&&matches({...spec,id:k,en},q));
     const total=Math.max(1,Math.ceil(found.length/12));
     page=Math.max(0,Math.min(page,total-1));
     $(".lib-pages span").textContent=found.length+" "+(found.length%100>=11&&found.length%100<=14?"моделей":({1:"модель",2:"модели",3:"модели",4:"модели"}[found.length%10]||"моделей"))+" · "+(page+1)+" / "+total;
@@ -380,21 +389,39 @@ export function mountInteriorLibraries({catalog,setStatus,arm,specs,THREE,build,
     }
     pump();
   }
-  for(const [key,title] of tabs){
-    const b=document.createElement("button");b.dataset.pack=key;b.textContent=title;
-    b.onclick=()=>{pack=key;page=0;draw()};$(".lib-tabs").append(b);
+  for(const [key,title] of tabs)select.add(new Option(title,key));
+  select.onchange=()=>{pack=select.value;page=0;kits.value="";draw()};
+  for(const [name,,icon] of [[""],...groups]){
+    const tab=document.createElement("button");
+    tab.dataset.category=name;
+    tab.textContent=name||"Все";
+    tab.onclick=()=>{filter=name;page=0;draw()};
+    $(".lib-tabs").append(tab);
+    if(!name)continue;
+    const tile=document.createElement("button");
+    tile.type="button";
+    tile.dataset.category=name;
+    tile.setAttribute("aria-haspopup","dialog");
+    tile.innerHTML=symbols[icon]||`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${icon}"/></svg>`;
+    tile.append(document.createTextNode(name));
+    tile.onclick=()=>show(null,arm,name);
+    catalog.append(tile);
   }
-  function show(kind,onChoose=arm){
+  function show(kind,onChoose=arm,category=""){
     choose=onChoose;
-    if(kind){pack="all";page=0;kits.value=select.value=search.value=""}
-    sheet.showModal();draw();$(".lib-head button").focus();
+    pack=select.value="all";page=0;kits.value=search.value="";
+    filter=category;
+    sheet.showModal();draw();
+    const activeTab=$('.lib-tabs [aria-pressed="true"]');
+    $(".lib-tabs").scrollLeft=activeTab.offsetLeft-$(".lib-tabs").offsetLeft-8;
+    $(".lib-head button").focus({preventScroll:true});
   }
   open.onclick=()=>show();
   document.getElementById("items-open").onclick=()=>show();
   $(".lib-head button").onclick=()=>sheet.close();
   sheet.onclose=()=>{version++;queue=[];choose=arm};
   sheet.onkeydown=e=>e.stopPropagation();
-  search.oninput=kits.onchange=select.onchange=()=>{page=0;draw()};
+  search.oninput=kits.onchange=()=>{page=0;draw()};
   $(".lib-pages button").onclick=()=>{page--;draw()};
   $(".lib-pages button:last-child").onclick=()=>{page++;draw()};
   const legal = document.querySelector(".legal");
@@ -415,5 +442,5 @@ export function mountInteriorLibraries({catalog,setStatus,arm,specs,THREE,build,
     });
     legal.append(document.createTextNode(". Знаки The Sims не используются."));
   }
-  return { button:open, open:show };
+  return {button:open,open:show,category:key=>entries.find(e=>e.k===key)?.category};
 }
