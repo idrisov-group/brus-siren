@@ -304,3 +304,7 @@ Polyfork: 409 предметов интерьера в `packs/polyfork-interior.
 - День, вечер и ночь. Рамка в сносе выбирает видимые объекты активного этажа. Shift с движением мыши удаляет сразу, Alt задаёт угловую привязку.
 - Данные для пропорций получены из MPFB2 в naver/anny (8f35dc2, CC0), нормированы высоты колена, таза и плеча. routes.mjs — адаптация src/studio/route-planner.ts из olatunde85/3d-gen (3f58a69, MIT). Ориентир для ритма шагов — assets/actions/StandardWalk.gif из Yazdi9/Enhanced_3DHuman_Geneartion (209d54c). Геометрия и позы генерируются локально. PyTorch, Blender и серверы генерации не развёрнуты.
 - Проверено на ДК-107 с двумя террасами — переезд, фото, команда сесть, открытие окон, возврат в стройку, ночь, снос рамкой и отмена, полный осмотр с вердиктом. Восемь тестов ядра и навигации прошли.
+
+### 12.12.2026 · Переходы на sk-moydom.ru
+
+Добавлены контекстные ссылки в новой вкладке. Для аналитики используем utm_source=brus_siren, utm_medium=referral, utm_campaign=pestovo. Места перехода (utm_content) — siren_work, siren_catalog, siren_tech, siren_about.
