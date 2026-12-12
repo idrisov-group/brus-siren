@@ -11,7 +11,7 @@ import {
   wardrobeCut, yawForLocalXAlong,
 } from "./constructor-core.mjs";
 // Библиотеки мебели. Импорт и вызов ниже нужны, чтобы каталог пережил чужую правку конструктора.
-import { attachLibraryModel, mountInteriorLibraries, registerInteriorCatalog } from "./packs/interior-libraries.mjs";
+import { retainModels, attachLibraryModel, mountInteriorLibraries, registerInteriorCatalog } from "./packs/interior-libraries.mjs";
 
 import { archiveLayouts, makeArchiveLayout } from "./archive-layouts.mjs";
 
@@ -133,7 +133,9 @@ sun.castShadow = true;
 const shadowSize = innerWidth < 800 ? 1024 : 2048;
 sun.shadow.mapSize.set(shadowSize,shadowSize);
 Object.assign(sun.shadow.camera, {left:-14,right:14,top:14,bottom:-14});
-sun.shadow.normalBias = 0.025;
+sun.shadow.normalBias = 0.012;
+sun.shadow.camera.far = 55;
+sun.shadow.camera.updateProjectionMatrix();
 sun.shadow.bias = -0.0004;
 
 const details = flat ? null : createSceneDetails(scene, renderer, sun, ambient);
@@ -319,7 +321,23 @@ function furnitureGroup(item, base, exporting = false) {
   const cream = mat(0xfff8fd);
   const blush = mat(0xffc2e4);
   const violet = mat(0xcb82a4);
-  if (item.kind === "stairs") {
+  if (item.kind === "tv") {
+    const stand=new THREE.Group();
+    group.add(stand);
+    stand.scale.set(item.w/1.68,item.h/1.3,item.d/.42);
+    const black=mat(0x191d24,{metalness:.28,roughness:.39});
+    const oak=mat(0xa96943), door=mat(0xd1996a);
+    for(const x of [-.72,.72])for(const z of [-.14,.14])addBox(stand,.048,.13,.048,x,.065,z,black);
+    addBox(stand,1.68,.34,.4,0,.30,0,oak);
+    for(const x of [-.555,0,.555])addBox(stand,.539,.293,.02,x,.30,-.2,door);
+    for(const x of [-.44,.44]){
+      addBox(stand,.042,.11,.038,x,.515,.04,black);
+      addBox(stand,.065,.018,.28,x,.48,.01,black);
+    }
+    cushion(stand,1.30,.75,.054,0,.925,.04,black,.016);
+    addBox(stand,1.272,.709,.008,0,.931,.012,mat(0x192c46,{metalness:.24,roughness:.14,emissive:0x081526}));
+    addBox(stand,.016,.005,.006,.57,.559,.01,mat(0xff7442,{emissive:0xff4400}));
+  } else if (item.kind === "stairs") {
     const steps = 16;
     const tread = item.d / steps;
     for (let i = 0; i < steps; i++) {
@@ -518,62 +536,111 @@ function boundsOf(walls) {
 }
 
 function addRoof(parent, bounds, y) {
-  const pad = 0.4;
-  const x0 = bounds.minX - pad;
-  const x1 = bounds.maxX + pad;
-  const z0 = bounds.minZ - pad;
-  const z1 = bounds.maxZ + pad;
-  const roofMat = mat(archiveLayouts.find(model => model.id === state.archive)?.roof || 0x994671);
-  roofMat.side = THREE.DoubleSide;
-  if (state.roof === "flat") {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.12, z1 - z0), roofMat);
-    mesh.position.set((x0 + x1) / 2, y + 0.08, (z0 + z1) / 2);
-    mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  parent.add(mesh);
-    return;
-  }
-  const ridge = y + 1.25;
-  const positions = [];
-  const push = (a, b, c) => positions.push(...a, ...b, ...c);
-  if (state.roof === "shed") {
-    push([x0,y,z1],[x1,y,z1],[x1,ridge,z0]);
-    push([x0,y,z1],[x1,ridge,z0],[x0,ridge,z0]);
-    push([x0,y,z0],[x0,ridge,z0],[x0,y,z1]);
-    push([x1,y,z0],[x1,y,z1],[x1,ridge,z0]);
-    push([x0,y,z0],[x1,y,z0],[x1,ridge,z0]);
-    push([x0,y,z0],[x1,ridge,z0],[x0,ridge,z0]);
-  } else if (state.roof === "hip") {
-    const a=[x0,y,z0], b=[x1,y,z0], c=[x1,y,z1], d=[x0,y,z1];
-    const xm=(x0+x1)/2, zm=(z0+z1)/2, run=((x1-x0)-(z1-z0))/2;
-    const e=run>=0?[xm-run,ridge,zm]:[xm,ridge,zm-run];
-    const f=run>=0?[xm+run,ridge,zm]:[xm,ridge,zm+run];
-    if(run>=0){push(a,b,f);push(a,f,e);push(c,d,e);push(c,e,f);push(d,a,e);push(b,c,f);}
-    else {push(a,b,f);push(c,d,e);push(d,a,f);push(d,f,e);push(b,c,e);push(b,e,f);}
-  } else if ((x1 - x0) >= (z1 - z0)) {
-    const zc = (z0 + z1) / 2;
-    push([x0, y, z0], [x1, y, z0], [x1, ridge, zc]);
-    push([x0, y, z0], [x1, ridge, zc], [x0, ridge, zc]);
-    push([x1, y, z1], [x0, y, z1], [x0, ridge, zc]);
-    push([x1, y, z1], [x0, ridge, zc], [x1, ridge, zc]);
-    push([x0, y, z0], [x0, ridge, zc], [x0, y, z1]);
-    push([x1, y, z1], [x1, ridge, zc], [x1, y, z0]);
-  } else {
-    const xc = (x0 + x1) / 2;
-    push([x0, y, z0], [x0, y, z1], [xc, ridge, z1]);
-    push([x0, y, z0], [xc, ridge, z1], [xc, ridge, z0]);
-    push([x1, y, z1], [x1, y, z0], [xc, ridge, z0]);
-    push([x1, y, z1], [xc, ridge, z0], [xc, ridge, z1]);
-    push([x0, y, z0], [xc, ridge, z0], [x1, y, z0]);
-    push([x1, y, z1], [xc, ridge, z1], [x0, y, z1]);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.computeVertexNormals();
-  const roof = new THREE.Mesh(geo, roofMat);
-  roof.castShadow = true;
-  roof.receiveShadow = true;
+  const style=archiveLayouts.find(m=>m.id===state.archive);
+  const roof=new THREE.Group();
+  const w=bounds.maxX-bounds.minX, d=bounds.maxZ-bounds.minZ;
+  const hip=state.roof==="hip", flatTop=state.roof==="flat", shed=state.roof==="shed";
+  const rotate=!shed&&d>w;
+  roof.position.set((bounds.minX+bounds.maxX)/2,y,(bounds.minZ+bounds.maxZ)/2);
+  if(rotate)roof.rotation.y=Math.PI/2;
   parent.add(roof);
+  const over=flatTop ? .25:.48, a=(rotate?d:w)/2+over, b=(rotate?w:d)/2+over;
+  const rise=flatTop?0:Math.min(shed?2:3.35,b*(shed ? .43:.64));
+  const metal=new THREE.Color(style?.roof||0x404759);
+  const finishes=[
+    mat(metal,{roughness:.51,metalness:.19}),
+    mat(metal.clone().multiplyScalar(.54),{roughness:.46,metalness:.22}),
+    mat(metal.clone().multiplyScalar(1.32),{roughness:.4,metalness:.2}),
+    mat(0xb68157),mat(style?.siding||0xe7b983),mat(0x282531)
+  ];
+  // Batch the folded sheets and trim by finish, even on a large footprint.
+  const batches=finishes.map(()=>[]);
+  const V=(x,h,z)=>new THREE.Vector3(x,h,z);
+  function face(i,...points){
+    for(let n=2;n<points.length;n++){
+      for(const p of [points[0],points[n-1],points[n]])batches[i].push(p.x,p.y,p.z);
+    }
+  }
+  function beam(i,p,q,width,height){
+    if(p.distanceToSquared(q)<1e-7)return;
+    const v=q.clone().sub(p).normalize();
+    const side=V(-v.z,0,v.x).normalize();
+    const up=side.clone().cross(v).multiplyScalar(height/2);
+    side.multiplyScalar(width/2);
+    const ring=pt=>[[1,1],[-1,1],[-1,-1],[1,-1]].map(([s,t])=>pt.clone().addScaledVector(side,s).addScaledVector(up,t));
+    const l=ring(p),r=ring(q);
+    face(i,...l);face(i,...[...r].reverse());
+    for(let k=0;k<4;k++){const j=(k+1)%4;face(i,l[k],r[k],r[j],l[j])}
+  }
+  const shift=(p,h)=>p.clone().add(V(0,h,0));
+  const top=.16;
+  // Each pitch spans a lower and upper edge. Clip standing seams at the hips.
+  function pitch(p,q,r,s){
+    face(0,p,q,r);if(r.distanceToSquared(s)>1e-8)face(0,p,r,s);
+    face(3,shift(p,-top),shift(q,-top),shift(r,-top));
+    if(r.distanceToSquared(s)>1e-8)face(3,shift(p,-top),shift(r,-top),shift(s,-top));
+    for(const [u,v] of [[p,q],[q,r],[s,p],[r,s]]){
+      if(u.distanceToSquared(v)<1e-8)continue;
+      face(1,u,v,shift(v,-top),shift(u,-top));
+      beam(2,u,v,.061,.046);
+    }
+    const len=p.distanceTo(q),inset=(len-r.distanceTo(s))/2;
+    const count=Math.max(2,Math.round(len/.47));
+    for(let k=1;k<count;k++){
+      const x=len*k/count;
+      const from=p.clone().lerp(q,k/count);
+      const end=from.clone().add(s.clone().sub(p).add(r.clone().sub(q)).multiplyScalar(.5));
+      if(inset>.001)end.lerp(from,1-Math.min(1,x/inset,(len-x)/inset));
+      beam(1,from,end,.038,.061);
+      beam(2,shift(from,.032),shift(end,.032),.022,.02);
+    }
+    beam(5,shift(p,-.115),shift(q,-.115),.119,.085);
+  }
+  const A=V(-a,top,-b),B=V(a,top,-b),C=V(a,top,b),D=V(-a,top,b);
+  const span=hip?a-b:a;
+  const L=V(-span,top+rise,0),R=V(span,top+rise,0);
+  if(flatTop||shed){
+    const E=shift(A,rise),F=shift(B,rise);
+    pitch(D,C,F,E);
+    for(const [p,q] of [[D,C],[C,F],[F,E],[E,D]])beam(1,shift(p,.025),shift(q,.025),.12,flatTop ? .22:.09);
+    if(shed){
+      const h=rise*(1-over/(2*b)),lo=rise-h;
+      for(const x of [over-a,a-over])face(4,V(x,0,over-b),V(x,h,over-b),V(x,lo,b-over),V(x,0,b-over));
+      for(const [z,t] of [[over-b,h],[b-over,lo]])face(4,V(over-a,0,z),V(a-over,0,z),V(a-over,t,z),V(over-a,t,z));
+    }
+  }else{
+    pitch(A,B,R,L);pitch(C,D,L,R);
+    if(hip){
+      pitch(D,A,L,L);pitch(B,C,R,R);
+      for(const [p,q] of [[A,L],[D,L],[B,R],[C,R]])beam(2,shift(p,.035),shift(q,.035),.17,.09);
+      const h=rise*over/b;
+      addBox(roof,2*(a-over),h,2*(b-over),0,h/2,0,finishes[4]);
+    }else{
+      const z=b-over,h=rise*over/b;
+      for(const sign of [-1,1]){
+        const x=sign*(a-over);
+        face(4,V(x,0,-z),V(x,h,-z),V(x,rise,0),V(x,h,z),V(x,0,z));
+        for(let i=.12;i<rise;i+=.165){
+          const t=Math.min(z,b*(1-i/rise));
+          beam(3,V(x,i,-t),V(x,i,t),.022,.018);
+        }
+        for(const t of [-b,b])beam(1,V(sign*a,.09,t),V(sign*a,rise+.09,0),.11,.19);
+      }
+      for(const t of [-z,z])face(4,V(over-a,0,t),V(a-over,0,t),V(a-over,h,t),V(over-a,h,t));
+    }
+    beam(1,shift(L,.022),shift(R,.022),.28,.09);
+    beam(2,shift(L,.074),shift(R,.074),.18,.045);
+  }
+  batches.forEach((coords,i)=>{
+    if(!coords.length)return;
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute("position",new THREE.Float32BufferAttribute(coords,3));
+    geometry.computeVertexNormals();
+    finishes[i].side=THREE.DoubleSide;
+    const mesh=new THREE.Mesh(geometry,finishes[i]);
+    mesh.castShadow=mesh.receiveShadow=true;
+    roof.add(mesh);
+  });
 }
 
 function addGrid() {
@@ -626,6 +693,7 @@ function addFloorSlab(parent, bounds, base, below) {
 }
 
 function rebuild() {
+  retainModels(state.floors.flatMap(level=>level.furniture),CATALOG);
   disposeObject(world);
   world.clear();
   wallMeshes.length = 0;

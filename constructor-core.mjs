@@ -24,6 +24,7 @@ export const WIN_TOP = 2.0;
 export const BOARD_T_CM = 1.8;
 
 export const CATALOG = {
+  tv: {name:"Телевизор с тумбой",w:1.68,d:.42,h:1.30,snap:true},
   stairs: { name: "Лестница", w: 1.05, d: 3.4, h: FLOOR_RISE, snap: false },
   terrace: { name: "Терраса", w: 3, d: 1.6, h: .32, snap: false },
   cabinet: { name: "Кухня", w: 2.4, d: .62, h: .90, snap: true },
