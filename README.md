@@ -308,3 +308,7 @@ Polyfork: 409 предметов интерьера в `packs/polyfork-interior.
 ### 12.12.2026 · Переходы на sk-moydom.ru
 
 Добавлены контекстные ссылки в новой вкладке. Для аналитики используем utm_source=brus_siren, utm_medium=referral, utm_campaign=pestovo. Места перехода (utm_content) — siren_work, siren_catalog, siren_tech, siren_about.
+
+### 12.12.2026 · Навигация
+
+Добавлена видимая ссылка «Главная» в шапке на всех страницах сайта. В конструкторе ссылка совмещена с логотипом, в карточках сохранён переход «Все дома».

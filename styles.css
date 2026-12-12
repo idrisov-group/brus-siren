@@ -350,3 +350,24 @@ footer{font-size:13px}.petals{display:none}
 @media(max-width:980px){.home-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 20px}}
 @media(max-width:860px){.project{grid-template-columns:minmax(0,1fr);padding:24px 5vw}.cinema.chapter,.collection{scroll-margin-top:66px}.about>a:first-child{display:none}.about h1{margin-top:0}}
 @media(max-width:600px){.home-grid{grid-template-columns:1fr;gap:30px}.listen{font-size:12px;padding:8px 12px}.collection{padding-inline:5vw}.film nav{gap:10px;font-size:13px}.film nav a:last-child{padding:10px 12px}.film{gap:6px}.film nav a:first-child{display:inline}.word{font-size:23px}.card label{min-width:0}}
+
+/* Keep home and house navigation available on compact screens. */
+.film nav .home-link {padding-block:10px}
+@media(max-width:980px){
+ .film nav a:not(:last-child):not(:first-child){display:none}
+ .film nav a:nth-child(2):not(:last-child):not(:first-child){display:inline}
+ .film nav{gap:14px;flex-wrap:nowrap;white-space:nowrap}
+}
+@media(max-width:480px){
+ .film{padding-inline:10px}
+ .film nav{gap:10px;font-size:13px}
+ .film nav a:last-child{padding:10px}
+ .film .word{font-size:20px}
+ .film .home-link svg{display:none}
+}
+@media(max-width:385px){
+ .film{padding-inline:6px}
+ .film nav{gap:7px;font-size:12px}
+ .film nav a:last-child{padding-inline:7px}
+ .film .word{font-size:17px}
+}
