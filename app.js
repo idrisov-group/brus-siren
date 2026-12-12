@@ -75,7 +75,9 @@
   var selected = params.get("model");
   var picker = document.querySelector("#letter select");
   picker.addEventListener("change",function(){
-    document.querySelectorAll("[data-sketch]")[picker.selectedIndex].click();
+    var preset=document.querySelectorAll("[data-sketch]")[picker.selectedIndex];
+    if(preset) preset.click();
+    else if(document.querySelector('[name="note"]').value===autoNote) document.querySelector('[name="note"]').value="";
   });
   if(Object.prototype.hasOwnProperty.call(sketches,selected)){
     document.querySelector('[data-sketch="'+selected+'"]').click();
@@ -84,6 +86,8 @@
       document.querySelector('[name="note"]').value=autoNote="Мой вариант «"+(params.get("archive")?.slice(0,80) || sketches[selected].name)+"» в 3D. Площадь комнат "+area.toLocaleString("ru-RU")+" м², комнат — "+rooms+". Прошу рассчитать стоимость.";
     }
   }
+  var project=params.get("project") || params.get("archive");
+  if(project) for(const opt of picker.options) if(opt.value===project || opt.text===project) picker.value=opt.value;
   markChapter();
   growStem();
 
@@ -94,9 +98,10 @@
     var text = [
       "Прошу рассчитать стоимость дома.",
       "Имя: " + data.get("name"),
-      "Эскиз: " + data.get("sketch"),
+      "Проект: " + picker.selectedOptions[0].text,
+      ...(picker.selectedIndex < 3 ? [
       "Длина базового эскиза: " + item.length + " м",
-      "Ламель базового эскиза: " + item.lamella + " мм",
+      "Ламель базового эскиза: " + item.lamella + " мм"] : []),
       "Участок: " + (data.get("place") || "не указан"),
       "Заметка: " + (data.get("note") || "нет")
     ].join("\n");
@@ -115,4 +120,24 @@
       }).catch(showFallback);
     } else showFallback();
   });
+})();
+
+(() => {
+  const film=document.querySelector('.cinema video');
+  const listen=document.querySelector('.listen');
+  let visible=false, stopped=false;
+  listen.hidden=false;
+  film.addEventListener('volumechange',()=>listen.hidden=!film.muted);
+  film.addEventListener('play',()=>stopped=false);
+  film.addEventListener('pause',()=>{if(visible)stopped=true});
+  listen.onclick=()=>{
+    film.muted=false;
+    film.currentTime=0;
+    film.play().catch(()=>film.controls=true);
+  };
+  if('IntersectionObserver' in window) new IntersectionObserver(([entry])=>{
+    visible=entry.isIntersecting && entry.intersectionRatio>=.16;
+    if(!visible) film.pause();
+    else if(!stopped && !matchMedia('(prefers-reduced-motion: reduce)').matches) film.play().catch(()=>film.controls=true);
+  },{threshold:[0,.16]}).observe(film);
 })();
