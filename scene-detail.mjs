@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 const presets = {
+  night:{label:"Ночь",sky:0x101933,ground:0x557687,up:0x95b9ff,down:0x8779a6,ambient:.69,sun:0x98bfff,power:.88,position:[-9,12,4]},
   day: {
     label: "День", sky: 0x9ccde5, ground: 0x789774, up: 0xfff8ed, down: 0xb2c5a4,
     ambient: 1.47, sun: 0xfff7e7, power: 2.05, position: [-7, 18, 9],

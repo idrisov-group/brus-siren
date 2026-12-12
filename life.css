@@ -1,0 +1,30 @@
+[hidden]{display:none!important}
+.lifeBar,.lifeCmd,.eraseCmd{position:absolute;display:flex;gap:6px;z-index:3;align-items:center;flex-wrap:wrap;justify-content:center}
+.lifeBar{right:14px;top:14px;max-width:74%}
+.lifeBar button,.lifeCmd button,.eraseCmd button{box-shadow:0 3px 14px #23153722;min-height:41px}
+.lifeBar button:first-child,.life .primary,.eraseCmd button:first-child{background:#542c54;color:white}
+.lifeBar button:hover,.life .primary:hover{background:#922661;color:white}
+#visit{position:relative}
+#visit:is(:hover,:focus-visible):after{content:attr(aria-label);position:absolute;right:0;top:110%;background:#301939ed;color:white;width:225px;border-radius:14px;padding:12px;line-height:1.45;opacity:0;pointer-events:none;transition:opacity .15s 2s}
+#visit:is(:hover,:focus-visible):after{animation:hint .1s 2s forwards}
+@keyframes hint{to{opacity:1}}
+.lifeCmd,.eraseCmd{top:74px;left:50%;transform:translateX(-50%);width:max-content;max-width:96%}
+.lifeCmd select,.life select,.life input{border-radius:11px;border:1px solid #e6d5e4;padding:9px;color:#39213d;background:white;font:inherit;max-width:100%}
+.life{width:min(490px,95vw);border:0;color:#381f3b;background:#fffafd;border-radius:24px;padding:24px;box-shadow:0 30px 90px #24142755;max-height:92dvh}
+.life::backdrop{background:#22162e99}
+.life h2{font-size:24px;margin:0 0 10px}
+.life p{line-height:1.5;margin-bottom:14px;color:#715876}
+.life label,.life .person,.life footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0}
+.life footer{margin-top:14px}.life footer button{flex:1}.life input[type=color]{padding:2px;width:32px;height:32px}
+.life .person select{font-size:13px;min-width:0;flex:1}
+.life .person label{flex:1}
+#picture{width:min(900px,96vw)}#picture img{width:100%;border-radius:14px}#picture a{color:#aa2362;font-weight:bold}
+#marquee{position:fixed;background:#ff72b732;border:2px solid #f02c89;pointer-events:none;z-index:5}
+body.living :is(.bench>nav,.bench>.panel,.bench>header>*:not(.brand),.scene-title),body.movie .camera,body.movie .lifeBar>*:not(#skip){display:none}
+body.living .bench{grid-template:56px minmax(0,1fr)/100%}
+body.living .stage{grid-column:1;grid-row:2}
+body.living .brand{font-size:26px}
+body.living .lifeBar{left:8px;right:8px;max-width:none;top:8px}
+body.movie .lifeBar{justify-content:flex-end}
+body.sweep #view{cursor:crosshair}
+@media(max-width:760px){.scene-title{display:none}.lifeBar{max-width:100%;top:6px;right:6px}.lifeBar button,.lifeCmd button{font-size:11px;padding:7px;min-height:34px}.lifeCmd{top:96px}.life{padding:16px}.life .person{gap:4px}.life .person select{padding:7px 3px}.lifeBar{gap:3px}}

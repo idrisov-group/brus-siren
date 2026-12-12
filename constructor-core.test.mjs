@@ -37,3 +37,18 @@ test("a new lot starts open and an existing roof survives import", () => {
   state.roof = "gable";
   assert.equal(sanitize(JSON.stringify(state)).roof, "gable");
 });
+
+import {planRoute} from './routes.mjs';
+const routeMap={bounds:[-5,-5,5,5],land:{bounds:[-5,-5,5,5]},water:[]};
+test('Обход дивана и подход к нему',()=>{
+ const map={...routeMap,obstacles:[{bounds:[-1,-1,1,1],bottom:0,top:.85}]};
+ const p=planRoute(map,{x:-3,z:0},{x:3,z:0});
+ assert.ok(p.length>6&&p.points.some(v=>Math.abs(v.z)>1));
+ assert.equal(planRoute(map,{x:-3,z:0},{x:0,z:0}).moved,true);
+});
+test('Персонаж проходит через дверь и не проходит сквозь глухую стену',()=>{
+ const wall=(a,b)=>({bounds:[-.08,a,.08,b],bottom:0,top:2.7});
+ const go=obstacles=>planRoute({...routeMap,obstacles},{x:-3,z:0},{x:3,z:0},{clearance:.16});
+ assert.equal(go([wall(-5,5)]),undefined);
+ assert.ok(go([wall(-5,-.45),wall(.45,5)]));
+});

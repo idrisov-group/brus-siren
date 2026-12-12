@@ -43,7 +43,9 @@ let tool = "wall";
 let armed = "wardrobe";
 let selected = null;
 let chain = null;
-let shift = false;
+let life, sweeping=false;
+const hingeState=new Map();
+import {createLife} from "./life.mjs";
 let measure = [];
 let pointer = null;
 let itemDrag = null;
@@ -352,7 +354,7 @@ function furnitureGroup(item, base, exporting = false) {
       addBox(stand,.065,.018,.28,x,.48,.01,black);
     }
     cushion(stand,1.30,.75,.054,0,.925,.04,black,.016);
-    addBox(stand,1.272,.709,.008,0,.931,.012,mat(0x192c46,{metalness:.24,roughness:.14,emissive:0x081526}));
+    addBox(stand,1.272,.709,.008,0,.931,.012,mat(0x192c46,{metalness:.24,roughness:.14,emissive:0x081526})).userData.screen=item.id;
     addBox(stand,.016,.005,.006,.57,.559,.01,mat(0xff7442,{emissive:0xff4400}));
   } else if (item.kind === "stairs") {
     const steps = 16;
@@ -504,7 +506,7 @@ function wallGroup(wall, base, exporting = false) {
       const bottom = base + hole.sill;
       const middle = bottom + height/2;
       const frame = mat(0xf4e9dc,{roughness:.68});
-      const glass = mat(0xa1bdcb,{transparent:true,opacity:.31,roughness:.12,depthWrite:false});
+      const glass = mat(0xa1bdcb,{emissive:lightMode==="night"?0xffb45a:0,emissiveIntensity:1.8,transparent:true,opacity:lightMode==="night"?.76:.31,roughness:.12,depthWrite:false});
       addBox(hinge,width-.07,height-.07,.018,width/2,middle,0,glass).castShadow = false;
       for (const x of [.03,width/2,width-.03]) {
         addBox(hinge,.045,height,.12,x,middle,0,frame);
@@ -514,6 +516,8 @@ function wallGroup(wall, base, exporting = false) {
       }
       addBox(hinge,width+.10,.052,.28,width/2,bottom-.025,0,frame);
     }
+    hinge.userData.opening=hole.opening;
+    hinge.rotation.y=(hingeState.get(hole.opening.id)??(hole.opening.kind==="door"))?-1.18:0;
     group.add(hinge);
     tag(hinge, { type: "opening", id: hole.opening.id, wallId: wall.id });
   }
@@ -750,7 +754,7 @@ function rebuild() {
   if (!showExterior) addGrid();
   addStructure(world);
   world.updateMatrixWorld(true);
-  pickRoot = world;
+  pickRoot = world;life?.sync();
 }
 
 let contactMap;
@@ -841,10 +845,10 @@ function applyCutaway() {
   }
 }
 
-function changeView(next){
+function changeView(next,save=true){
   view=next;
   showExterior=view===3;
-  try { localStorage.setItem(VIEW_KEY,String(view)); } catch {}
+  if(save&&!life?.active)try { localStorage.setItem(VIEW_KEY,String(view)); } catch {}
   rebuild();
   refreshChrome();
   setStatus(views[view][0]+(showExterior&&state.roof==="none"?" · предпросмотр двускатной крыши":""));
@@ -1131,7 +1135,7 @@ function firstHit(event) {
     while (object && !object.userData.pick) object = object.parent;
     if (!object) continue;
     // In outline view demolition only targets furniture, even over a baseboard.
-    if(tool==="delete" && view===0 && object.userData.pick.type!=="furniture")continue;
+    if((tool==="delete"||sweeping) && view===0 && object.userData.pick.type!=="furniture")continue;
     return { pick: object.userData.pick, point: hit.point };
   }
   return null;
@@ -1193,12 +1197,12 @@ function placeItem(kind, x, z) {
   setStatus(spec.name + " стоит на этаже.");
 }
 
-function deletePick(pick) {
+function deletePick(pick,keep=false,batch=false) {
   if (!pick) {
     setStatus("Нечего сносить.");
     return;
   }
-  remember();
+  if(!keep)remember();
   if (pick.type === "opening") {
     const wall = floor().walls.find((entry) => entry.id === pick.wallId);
     if (wall) wall.openings = wall.openings.filter((opening) => opening.id !== pick.id);
@@ -1208,12 +1212,14 @@ function deletePick(pick) {
     floor().walls = floor().walls.filter((wall) => wall.id !== pick.id);
   }
   selected = null;
+  if(batch)return;
   publish();
   setStatus("Снесено. Отмена вернёт.");
 }
 
 function replaceState(next, message) {
   remember();
+  hingeState.clear();
   state = next;
   hidePreview();
   selected = null;
@@ -1282,6 +1288,8 @@ function setTool(next) {
 }
 
 function onPointerDown(event) {
+  life.clearBox();
+  if(life.active||event.shiftKey)return;
   if (event.button !== 0 || tool === "camera" || !event.isPrimary) return;
   canvas.setPointerCapture(event.pointerId);
   event.preventDefault();
@@ -1307,22 +1315,32 @@ function onPointerDown(event) {
 }
 
 function onPointerMove(event) {
+  if(life.active)return;
+  if(!pointer && event.isPrimary && event.shiftKey && event.pointerType==="mouse" && !event.buttons && !event.ctrlKey&&!event.metaKey&&!event.altKey&&!document.querySelector("dialog[open],input:focus,textarea:focus,select:focus")){
+    life.clearBox();chain=null;hidePreview();
+    const keep=sweeping;sweeping=true;
+    const hit=firstHit(event);
+    if(hit && (view!==0||hit.pick.type==="furniture")){deletePick(hit.pick,keep);life.swept=true}
+    sweeping=life.swept;return;
+  }
+  if(!event.shiftKey&&sweeping)endSweep();
   if (!pointer || event.pointerId !== pointer.id) {
     if (tool === "wall" && chain && !pointer) {
       const ground = groundAt(event);
       if (!ground) return;
-      const end = snapWallEnd(ground, floor().walls, chain, HALF_W, HALF_D, false, shift).point;
+      const end = snapWallEnd(ground, floor().walls, chain, HALF_W, HALF_D, false, event.altKey).point;
       showPreview(chain, end);
     }
     return;
   }
   if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < 5) return;
   pointer.moved = true;
+  if(tool==="delete")return life.box(pointer,event,false);
   const ground = groundAt(event);
   if (!ground) return;
   if (tool === "wall") {
     if (!pointer.anchor) pointer.anchor = chain ? { ...chain } : snapWallEnd(pointer.ground || ground, floor().walls, null).point;
-    const end = snapWallEnd(ground, floor().walls, pointer.anchor, HALF_W, HALF_D, false, shift).point;
+    const end = snapWallEnd(ground, floor().walls, pointer.anchor, HALF_W, HALF_D, false, event.altKey).point;
     showPreview(pointer.anchor, end);
     setStatus("Стена " + Math.hypot(end.x - pointer.anchor.x, end.z - pointer.anchor.z).toFixed(2) + " м.");
   } else if (itemDrag && tool === "furniture") {
@@ -1345,15 +1363,16 @@ function onPointerUp(event) {
   if (!pointer || event.pointerId !== pointer.id) return;
   const snapshot = pointer;
   pointer = null;
+  if(tool==="delete"&&snapshot.moved)return life.box(snapshot,event,true);
   hidePreview();
   const ground = groundAt(event) || snapshot.ground;
   if (tool === "wall" && ground) {
     if (snapshot.moved && snapshot.anchor) {
-      const end = snapWallEnd(ground, floor().walls, snapshot.anchor, HALF_W, HALF_D, false, shift).point;
+      const end = snapWallEnd(ground, floor().walls, snapshot.anchor, HALF_W, HALF_D, false, event.altKey).point;
       tryPlaceWall(snapshot.anchor, end);
       chain = null;
     } else {
-      const end = snapWallEnd(ground, floor().walls, chain, HALF_W, HALF_D, false, shift).point;
+      const end = snapWallEnd(ground, floor().walls, chain, HALF_W, HALF_D, false, event.altKey).point;
       if (!chain) {
         chain = end;
         setStatus("Начало стены. Второй щелчок продолжает, короткий щелчок заканчивает.");
@@ -1457,12 +1476,12 @@ document.body.addEventListener("click", (event) => {
   if (act === "redo") redoOnce();
   if (act === "export-3d") void exportScene(button);
   if (act === "light" && details) {
-    lightMode = lightMode === "day" ? "evening" : "day";
+    lightMode = ({day:"evening",evening:"night",night:"day"})[lightMode];
     palette = details.apply(lightMode);
     button.textContent = palette.label;
-    button.setAttribute("aria-pressed", String(lightMode === "evening"));
+    button.setAttribute("aria-pressed", String(lightMode !== "day"));
     rebuild();
-    setStatus(lightMode === "evening" ? "Вечерний свет." : "Дневной свет.");
+    setStatus(palette.label);
   }
   if (act === "cutaway") changeView((view+1)%4);
   if (act === "orbit-l") orbitYaw(0.25);
@@ -1523,7 +1542,9 @@ document.getElementById("upload").addEventListener("change", async (event) => {
 });
 
 window.addEventListener("keydown", (event) => {
-  if (event.key === "Shift") shift = true;
+  if(life.active||document.querySelector("dialog[open]"))return;
+  if(event.key==="Escape")life.clearBox();
+  if(event.key==="Shift"&&!event.target.matches("input,textarea,select")){document.body.classList.add("sweep");setStatus("Shift · снос под курсором. Отмена вернёт весь проход.")}
   if (event.target.matches("input, textarea, select")) return;
   const map = { Digit1: "wall", Digit2: "door", Digit3: "window", Digit4: "furniture", Digit5: "measure", Digit6: "delete", Digit7: "camera" };
   if (map[event.code]) setTool(map[event.code]);
@@ -1563,13 +1584,14 @@ window.addEventListener("keydown", (event) => {
     publish();
   }
 });
-window.addEventListener("keyup", (event) => { if (event.key === "Shift") shift = false; });
-window.addEventListener("blur", () => { shift = false; });
+function endSweep(){document.body.classList.remove("sweep");if(sweeping)setStatus("Снесено. Шаг назад вернёт весь проход.");sweeping=life.swept=false}
+window.addEventListener("keyup",e=>{if(e.key==="Shift")endSweep()});
+window.addEventListener("blur",endSweep);
 canvas.addEventListener("pointerdown", onPointerDown);
 canvas.addEventListener("pointermove", onPointerMove);
 canvas.addEventListener("pointerup", onPointerUp);
 canvas.addEventListener("pointercancel", () => {
-  if (itemDrag?.remembered) undoOnce();
+  life.clearBox();if (itemDrag?.remembered) undoOnce();
   pointer = itemDrag = null;
   hidePreview();
 });
@@ -1606,6 +1628,9 @@ document.getElementById("archive-open").addEventListener("click", () => archiveD
 document.getElementById("archive-close").addEventListener("click", () => archiveDialog.close());
 new ResizeObserver(() => resize()).observe(canvas.parentElement);
 resize();
+life=createLife({garden:details?.garden,scene,camera,canvas,world,renderer,controls,flat,openings:hingeState,firstHit,highestFloor,boundsOf,resize,refreshChrome,setStatus,rebuild,setTool,changeView,remember,deletePick,publish,library,CATALOG,reduced,
+ get state(){return state},get tool(){return tool},get view(){return view},get night(){return lightMode==="night"},
+ cancel(){pointer=itemDrag=chain=selected=null;hidePreview();endSweep()}});
 publish();
 setStatus(state.archive ? "Открыт макет «"+(archiveLayouts.find(model=>model.id===state.archive)?.name || state.archive)+"»." : saved ? "Открыт эскиз, сохранённый в этом браузере." : "Эскиз «"+models[key]+"». Тяните стену или поставьте дверь щелчком по стене.");
 
@@ -1627,7 +1652,8 @@ window.__build = {
 
 function frame() {
   requestAnimationFrame(frame);
-  if(!flat) controls.update();
+  if(!flat&&controls.enabled) controls.update();
+  if(!flat)life.tick();
   if(!flat) applyCutaway();
   if(flat && itemDrag) drawPlan();
   renderer.render(scene, camera);
