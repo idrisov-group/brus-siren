@@ -103,3 +103,41 @@ header button,header .file{padding:9px}.history{gap:3px}.history button{flex-dir
 @media(max-width:600px){.lib-sheet{inset:6px}.lib-sheet button{font-size:12px;padding:5px}.lib-sheet .note{font-size:11px}}
 
 #catalog button:last-child svg{color:#ffd6e8}
+
+#archive-open {background:#ffd2b6;color:#331c31;flex:none}
+#archive {width:min(1040px,calc(100% - 24px));max-height:calc(100dvh - 28px);padding:0;border:0;border-radius:23px;background:#fff7f4;color:var(--ink);box-shadow:0 24px 90px #230e3866;overscroll-behavior:contain}
+#archive::backdrop {background:#23152aca;backdrop-filter:blur(3px)}
+.archive-header {position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;gap:12px;padding:18px 22px;color:var(--ink);background:#fff7f4;border-bottom:1px solid var(--line)}
+.archive-header h2 {margin:0 0 5px;font:700 clamp(22px,3vw,36px)/1.1 Georgia,serif}
+.archive-header p {font-size:13px;line-height:1.35}
+.archive-header #archive-close {background:#f1e3ee;color:var(--ink);min-height:44px}
+#archive-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:14px;padding:16px}
+.archive-card {display:flex;flex-direction:column;padding:10px 10px 13px;border:1px solid var(--line);border-radius:16px;background:white}
+.archive-card img {aspect-ratio:4/3;width:100%;object-fit:contain;background:#efe7e5;border-radius:10px}
+.archive-card h3 {font-size:16px;margin:10px 0 4px}
+.archive-card small {color:#774264}
+.archive-card p {font-size:13px;line-height:1.4;margin:7px 0 12px}
+.archive-actions {margin-top:auto;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.archive-actions button,.library-open {background:#633959;color:white;font-weight:650;min-height:42px}
+.archive-actions a {font-size:12px;color:#743055}
+.library-open {width:100%;margin:10px 0}
+.library-open:hover {background:#7e4b70;color:white}
+.lib-sheet>h2 {margin:0}
+.lib-sheet>.note {line-height:1.35}
+.lib-sheet button {background:#f6ecf1}
+.lib-sheet button[aria-pressed=true] {background:#ffe0ef}
+.flat [data-act="exterior"] {display:none}
+#catalog button:last-child {background:white;color:inherit}
+#catalog button:last-child svg {color:#775582}
+#catalog button:last-child[aria-pressed=true] {background:#ffe0ef;color:#9c1755}
+@media(max-width:960px){
+  #archive-open {white-space:normal;width:min-content;padding:5px 8px;font-size:11px;min-height:40px}
+  header .history {gap:0}
+  .history button {padding-inline:4px}
+  .panel.show-items .library-open {order:-3}
+  .panel.show-items .item-editor {scroll-margin-top:8px}
+}
+@media(max-width:370px){
+  .bench>header .brand {font-size:20px}
+  .bench>header {padding-inline:5px}
+}

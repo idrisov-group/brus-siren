@@ -11,12 +11,17 @@ import {
 // Библиотеки мебели. Импорт и вызов ниже нужны, чтобы каталог пережил чужую правку конструктора.
 import { attachLibraryModel, mountInteriorLibraries, registerInteriorCatalog } from "./packs/interior-libraries.mjs";
 
+import { archiveLayouts, makeArchiveLayout } from "./archive-layouts.mjs";
+
 registerInteriorCatalog(CATALOG);
 
 const models = {fog:"Туман",peony:"Пион",ink:"Чернила"};
 const model = new URLSearchParams(location.search).get("model");
 const key = Object.hasOwn(models,model) ? model : "peony";
-const SAVE_KEY = "siren-house-v1"+(key==="peony"?"":"-"+key);
+const linkedArchive = new URLSearchParams(location.search).get("archive");
+const directLayout = makeArchiveLayout(linkedArchive);
+const suffix = directLayout ? "-archive-" + directLayout.archive : key==="peony" ? "" : "-"+key;
+const SAVE_KEY = "siren-house-v1" + suffix;
 const resetButton = document.querySelector('[data-act="sample"]');
 resetButton.title = "Вернуть эскиз «"+models[key]+"»";
 resetButton.querySelector("span").textContent = models[key];
@@ -29,7 +34,7 @@ const inspector = document.getElementById("inspector");
 const floorLabel = document.getElementById("floor-label");
 
 const saved = readSave();
-let state = saved || presetState(key);
+let state = saved || directLayout || presetState(key);
 let undo = [];
 let redo = [];
 let tool = "wall";
@@ -40,6 +45,7 @@ let shift = false;
 let measure = [];
 let pointer = null;
 let itemDrag = null;
+let showExterior = false;
 
 let renderer, flat = false, flatPreview;
 try {
@@ -113,14 +119,14 @@ function frameHouse() {
 frameHouse();
 controls.update();
 
-scene.add(new THREE.HemisphereLight(0xfff4fb, 0xc9a0c4, 1.15));
-const sun = new THREE.DirectionalLight(0xfff6ea, 1.35);
-sun.position.set(8, 14, 6);
+scene.add(new THREE.HemisphereLight(0xfff8f4, 0xa49aac, 1.04));
+const sun = new THREE.DirectionalLight(0xffeed7, 1.55);
+sun.position.set(-7, 12, 8);
 scene.add(sun);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024,1024);
+sun.shadow.mapSize.set(1536,1536);
 Object.assign(sun.shadow.camera, {left:-14,right:14,top:14,bottom:-14});
 sun.shadow.normalBias = 0.025;
 sun.shadow.bias = -0.0004;
@@ -173,6 +179,8 @@ function setStatus(text) {
 }
 
 function roofName() {
+  if (state.roof === "shed") return "односкатная";
+  if (state.roof === "hip") return "четырёхскатная";
   if (state.roof === "flat") return "плоская";
   if (state.roof === "none") return "без крыши";
   return "двускатная";
@@ -186,6 +194,7 @@ function refreshChrome() {
   document.querySelector("[data-act='redo']").disabled = !redo.length;
   document.querySelector("[data-act='floor-down']").disabled = !state.floorIndex;
   document.querySelector("[data-act='floor-up']").disabled = state.floorIndex === 2;
+  document.querySelector("[data-act='exterior']").setAttribute("aria-pressed", showExterior ? "true" : "false");
   document.querySelector(".panel").classList.toggle("show-items",tool === "furniture");
   document.querySelector("[data-act='cutaway']").setAttribute("aria-pressed", state.cutaway ? "true" : "false");
   document.querySelector("[data-act='roof'] span").textContent = "Крыша: " + roofName();
@@ -202,6 +211,10 @@ function refreshChrome() {
 function publish() {
   const total=state.floors.flatMap(level=>findRooms(level.walls));
   const params=new URLSearchParams({model:key,rooms:total.length,area:total.reduce((sum,r)=>sum+r.area,0).toFixed(1)});
+  if (state.archive) {
+    const archiveModel = archiveLayouts.find(item => item.id === state.archive);
+    if (archiveModel) params.set("archive", archiveModel.name);
+  }
   document.querySelector(".request").href="index.html?"+params+"#pismo";
   persist();
   rebuild();
@@ -269,7 +282,38 @@ function furnitureGroup(item, base) {
   const cream = mat(0xfff8fd);
   const blush = mat(0xffc2e4);
   const violet = mat(0xcb82a4);
-  if (item.kind === "table") {
+  if (item.kind === "stairs") {
+    const steps = 16;
+    const tread = item.d / steps;
+    for (let i = 0; i < steps; i++) {
+      const height = item.h * (i + 1) / steps;
+      const z = item.d / 2 - tread * (i + .5);
+      addBox(group, item.w, height, tread, 0, height / 2, z, honey);
+      if (i % 3 === 0) addBox(group, .045, .78, .045, -item.w / 2, height + .35, z, plum);
+    }
+    const rail = addBox(group, .06, .06, Math.hypot(item.d,item.h), -item.w / 2, item.h / 2 + .78, 0, plum);
+    rail.rotation.x = Math.atan2(item.h,item.d);
+  } else if (item.kind === "terrace") {
+    addBox(group, item.w, item.h*.65, item.d, 0, item.h*.32, 0, honey);
+    for (let x = -.5; x < .49; x += .10) {
+      addBox(group, item.w*.097, .04, item.d, item.w*(x+.05), item.h*.65, 0, cream);
+    }
+  } else if (item.kind === "cabinet") {
+    addBox(group, item.w, item.h*.94, item.d, 0, item.h*.47, 0, plum);
+    addBox(group, item.w+.04, .045, item.d+.035, 0, item.h-.021, 0, cream);
+    for (const offset of [-.33,0,.33]) {
+      addBox(group, item.w*.31, item.h*.79, .025, item.w*offset, item.h*.48, -item.d/2, honey);
+      addBox(group, .12, .022, .035, item.w*offset, item.h*.74, -item.d/2-.025, plum);
+    }
+  } else if (item.kind === "bath") {
+    const rim = .095;
+    addBox(group, item.w, item.h*.42, item.d, 0, item.h*.21, 0, cream);
+    for (const side of [-1,1]) {
+      addBox(group, rim, item.h, item.d, side*(item.w-rim)/2, item.h/2, 0, cream);
+      addBox(group, item.w-rim*2, item.h, rim, 0, item.h/2, side*(item.d-rim)/2, cream);
+    }
+    addBox(group,.05,.19,.05,0,item.h+.075,item.d/2-.04,mat(0xa2a9ae,{metalness:.76,roughness:.22}));
+  } else if (item.kind === "table") {
     addBox(group, item.w, 0.06, item.d, 0, item.h, 0, honey);
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) addBox(group, 0.06, item.h, 0.06, sx * (item.w / 2 - 0.08), item.h / 2, sz * (item.d / 2 - 0.08), plum);
@@ -345,11 +389,20 @@ function wallGroup(wall, base) {
     cursor = Math.max(cursor, b);
   }
   if (len - cursor > 0.02) spans.push([cursor, len, 0, WALL_H]);
-  const wood = mat(0xeec49a);
+  const style = archiveLayouts.find(model => model.id === state.archive);
+  const wood = mat(style?.siding || 0xeec49a);
   for (const [a, b, y0, y1] of spans) {
     const mesh = addBox(group, b - a, y1 - y0, WALL_T, (a + b) / 2, base + (y0 + y1) / 2, 0, wood.clone());
     mesh.userData.cutaway = true;
     wallMeshes.push(mesh);
+    if (style && b-a > .12) {
+      const groove = new THREE.Color(style.siding).multiplyScalar(.53);
+      for (let y = Math.ceil(y0 / .24) * .24; y < y1 - .02; y += .24) {
+        const seam = addBox(group,b-a,.008,.007,(a+b)/2,base+y,-WALL_T/2-.002,mat(groove));
+        seam.castShadow=false;
+        wallMeshes.push(seam);
+      }
+    }
   }
   for (const hole of holes) {
     const hinge = new THREE.Group();
@@ -405,7 +458,7 @@ function addRoof(parent, bounds, y) {
   const x1 = bounds.maxX + pad;
   const z0 = bounds.minZ - pad;
   const z1 = bounds.maxZ + pad;
-  const roofMat = mat(0x994671);
+  const roofMat = mat(archiveLayouts.find(model => model.id === state.archive)?.roof || 0x994671);
   roofMat.side = THREE.DoubleSide;
   if (state.roof === "flat") {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.12, z1 - z0), roofMat);
@@ -418,7 +471,21 @@ function addRoof(parent, bounds, y) {
   const ridge = y + 1.25;
   const positions = [];
   const push = (a, b, c) => positions.push(...a, ...b, ...c);
-  if ((x1 - x0) >= (z1 - z0)) {
+  if (state.roof === "shed") {
+    push([x0,y,z1],[x1,y,z1],[x1,ridge,z0]);
+    push([x0,y,z1],[x1,ridge,z0],[x0,ridge,z0]);
+    push([x0,y,z0],[x0,ridge,z0],[x0,y,z1]);
+    push([x1,y,z0],[x1,y,z1],[x1,ridge,z0]);
+    push([x0,y,z0],[x1,y,z0],[x1,ridge,z0]);
+    push([x0,y,z0],[x1,ridge,z0],[x0,ridge,z0]);
+  } else if (state.roof === "hip") {
+    const a=[x0,y,z0], b=[x1,y,z0], c=[x1,y,z1], d=[x0,y,z1];
+    const xm=(x0+x1)/2, zm=(z0+z1)/2, run=((x1-x0)-(z1-z0))/2;
+    const e=run>=0?[xm-run,ridge,zm]:[xm,ridge,zm-run];
+    const f=run>=0?[xm+run,ridge,zm]:[xm,ridge,zm+run];
+    if(run>=0){push(a,b,f);push(a,f,e);push(c,d,e);push(c,e,f);push(d,a,e);push(b,c,f);}
+    else {push(a,b,f);push(c,d,e);push(d,a,f);push(d,f,e);push(b,c,e);push(b,e,f);}
+  } else if ((x1 - x0) >= (z1 - z0)) {
     const zc = (z0 + z1) / 2;
     push([x0, y, z0], [x1, y, z0], [x1, ridge, zc]);
     push([x0, y, z0], [x1, ridge, zc], [x0, ridge, zc]);
@@ -438,7 +505,10 @@ function addRoof(parent, bounds, y) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geo.computeVertexNormals();
-  parent.add(new THREE.Mesh(geo, roofMat));
+  const roof = new THREE.Mesh(geo, roofMat);
+  roof.castShadow = true;
+  roof.receiveShadow = true;
+  parent.add(roof);
 }
 
 function addGrid() {
@@ -463,6 +533,33 @@ function addGrid() {
   ));
 }
 
+function addFloorSlab(bounds, base, below) {
+  const { minX, maxX, minZ, maxZ } = bounds;
+  const surfaces = [];
+  const stair = below?.furniture.find(item => item.kind === "stairs");
+  if (stair) {
+    const c = Math.abs(Math.cos(stair.yaw)), s = Math.abs(Math.sin(stair.yaw));
+    const halfW = (stair.w*c + stair.d*s)/2;
+    const halfD = (stair.d*c + stair.w*s)/2;
+    const left = Math.max(minX,stair.x-halfW), right = Math.min(maxX,stair.x+halfW);
+    const front = Math.max(minZ,stair.z-halfD), back = Math.min(maxZ,stair.z+halfD);
+    if (right > left && back > front) {
+      surfaces.push([minX,left,minZ,maxZ],[right,maxX,minZ,maxZ],[left,right,minZ,front],[left,right,back,maxZ]);
+    }
+  }
+  if (!surfaces.length) surfaces.push([minX,maxX,minZ,maxZ]);
+  for (const [x0,x1,z0,z1] of surfaces) {
+    if (x1-x0 < .025 || z1-z0 < .025) continue;
+    const steps = Math.ceil((z1-z0)/.21);
+    for (let i=0;i<steps;i++) {
+      const dz = (z1-z0)/steps;
+      const colors = [0xe3bc96,0xeac6a1,0xe5bd92,0xeac39d,0xe7c39e];
+      const plank = addBox(world,x1-x0,.08,dz-.006,(x0+x1)/2,base+.035,z0+dz*(i+.5),mat(colors[(i*7)%colors.length]));
+      plank.castShadow = false;
+    }
+  }
+}
+
 function rebuild() {
   disposeObject(world);
   world.clear();
@@ -480,22 +577,15 @@ function rebuild() {
   world.add(deck);
   addGrid();
   const top = highestFloor();
-  for (let index = 0; index <= state.floorIndex; index++) {
+  const visibleTop = showExterior ? top : state.floorIndex;
+  for (let index = 0; index <= visibleTop; index++) {
     const level = state.floors[index];
     const base = index * FLOOR_RISE;
     const bounds = boundsOf(level.walls);
-    if (bounds) {
-      const slab = new THREE.Mesh(
-        new THREE.BoxGeometry(Math.max(0.4, bounds.maxX - bounds.minX), 0.08, Math.max(0.4, bounds.maxZ - bounds.minZ)),
-        mat(0xf2d1af)
-      );
-      slab.position.set((bounds.minX + bounds.maxX) / 2, base + 0.05, (bounds.minZ + bounds.maxZ) / 2);
-      slab.receiveShadow = true;
-      world.add(slab);
-    }
+    if (bounds) addFloorSlab(bounds, base, state.floors[index-1]);
     for (const wall of level.walls) world.add(wallGroup(wall, base));
     for (const item of level.furniture) world.add(furnitureGroup(item, base));
-    if (index === top && index === state.floorIndex && bounds && state.roof !== "none") {
+    if (index === top && bounds && state.roof !== "none" && (showExterior || !(state.archive && state.cutaway))) {
       addRoof(world, bounds, base + WALL_H);
     }
   }
@@ -511,7 +601,7 @@ function applyCutaway() {
   const y0 = state.floorIndex * FLOOR_RISE;
   const inside = Math.abs(camera.position.x) < HALF_W && Math.abs(camera.position.z) < HALF_D
     && camera.position.y > y0 + 0.5 && camera.position.y < y0 + WALL_H + 0.15;
-  const on = state.cutaway || inside;
+  const on = !showExterior && (state.cutaway || inside);
   camPoint.copy(camera.position).sub(controls.target);
   for (const mesh of wallMeshes) {
     let fade = false;
@@ -674,10 +764,11 @@ function renderInspector() {
   const item = level.furniture.find((entry) => selected && selected.type === "furniture" && entry.id === selected.id);
   const wall = level.walls.find((entry) => selected && selected.type === "wall" && entry.id === selected.id);
   if (item) {
-    const box = el("section", {}, [el("h2", {}, [(CATALOG[item.kind] && CATALOG[item.kind].name) || "Предмет"])]);
+    const box = el("section", {class:"item-editor"}, [el("h2", {}, [(CATALOG[item.kind] && CATALOG[item.kind].name) || "Предмет"])]);
     const number = (label, value, min, max, step, apply) => {
       const input = el("input", { type: "number", min, max, step, value });
       input.addEventListener("change", () => {
+        if (!input.validity.valid || !input.value.trim()) { input.value = value; return; }
         remember();
         apply(Number(input.value));
         publish();
@@ -721,7 +812,15 @@ function renderInspector() {
       publish();
     });
     toWall.insertAdjacentHTML("afterbegin",symbols.wardrobe);
-    box.append(el("div", { class: "row" }, [turn,toWall,remove]));
+    const replace = el("button", { type:"button" }, ["Заменить из каталога"]);
+    replace.addEventListener("click", () => library.open(item.kind, (kind) => {
+      const spec = CATALOG[kind];
+      remember();
+      Object.assign(item,{kind,w:spec.w,d:spec.d,h:spec.h,snap:Boolean(spec.snap),shelves:0,doors:0});
+      publish();
+      setStatus("Предмет заменён: " + spec.name + ".");
+    }));
+    box.append(el("div", { class: "row" }, [turn,toWall,replace,remove]));
     inspector.append(box);
   } else if (wall) {
     const len = Math.hypot(wall.x2 - wall.x1, wall.z2 - wall.z1);
@@ -873,6 +972,7 @@ function deletePick(pick) {
 function replaceState(next, message) {
   remember();
   state = next;
+  showExterior = false;
   selected = null;
   chain = null;
   measure = [];
@@ -928,6 +1028,10 @@ function dolly(factor) {
 }
 
 function setTool(next) {
+  if (showExterior && next !== "camera") {
+    showExterior = false;
+    rebuild();
+  }
   if(flat && next==="camera") return;
   if(next==="furniture") document.querySelector(".panel").scrollTop=0;
   tool = next;
@@ -1087,6 +1191,7 @@ function worldToClient(x, z) {
   };
 }
 
+let library;
 function bootCatalog() {
   const catalog = document.getElementById("catalog");
   for (const [kind, spec] of Object.entries(CATALOG)) {
@@ -1097,11 +1202,11 @@ function bootCatalog() {
       setTool("furniture");
       setStatus(spec.name + ". Щёлкните по полу.");
     });
-    button.insertAdjacentHTML("afterbegin",symbols[kind]);
+    button.insertAdjacentHTML("afterbegin",symbols[kind] || '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m3 10 9-6 9 6v9H3zm4 9v-4h10v4"/></svg>');
     catalog.append(button);
   }
   // Библиотеки мебели. Кнопка «Модели» дописывается сюда, панель эскиза не разъезжается.
-  mountInteriorLibraries({
+  library = mountInteriorLibraries({
     catalog,
     stage: document.querySelector(".stage"),
     setStatus,
@@ -1110,7 +1215,6 @@ function bootCatalog() {
       setTool("furniture");
     },
   });
-  catalog.lastElementChild.insertAdjacentHTML("afterbegin",'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m12 2 10 5v10l-10 5-10-5V7Zm0 10L2 7m10 5 10-5M12 12v10"/></svg>');
 }
 
 document.querySelectorAll("[data-tool]").forEach((button) => {
@@ -1123,6 +1227,13 @@ document.body.addEventListener("click", (event) => {
   const act = button.dataset.act;
   if (act === "undo") undoOnce();
   if (act === "redo") redoOnce();
+  if (act === "exterior") {
+    showExterior = !showExterior;
+    if (showExterior) setTool("camera");
+    else setTool("wall");
+    rebuild();
+    setStatus(showExterior ? "Фасад. Вращайте дом мышью или пальцем." : "Редактирование этажа.");
+  }
   if (act === "orbit-l") orbitYaw(0.25);
   if (act === "orbit-r") orbitYaw(-0.25);
   if (act === "zoom-in") dolly(0.82);
@@ -1152,13 +1263,15 @@ document.body.addEventListener("click", (event) => {
   }
   if (act === "roof") {
     remember();
-    state.roof = state.roof === "gable" ? "flat" : state.roof === "flat" ? "none" : "gable";
+    const roofs = ["none", "gable", "shed", "hip", "flat"];
+    state.roof = roofs[(roofs.indexOf(state.roof) + 1) % roofs.length];
+    if (state.archive && state.roof !== "none") state.cutaway = false;
     publish();
   }
   if (act === "cutaway") {
+    remember();
     state.cutaway = !state.cutaway;
-    persist();
-    refreshChrome();
+    publish();
     setStatus(state.cutaway ? "Ближние стены срезаны." : "Стены снова целые.");
   }
   if (act === "sample") replaceState(presetState(key), "Эскиз «"+models[key]+"». Две комнаты, дверь и окна.");
@@ -1247,10 +1360,30 @@ document.getElementById("top").addEventListener("click", () => {
   }
 });
 bootCatalog();
+const archiveDialog = document.getElementById("archive");
+const archiveCards = document.getElementById("archive-cards");
+for (const model of archiveLayouts) {
+  const photo = el("img", {src:model.image,alt:model.name,loading:"lazy"});
+  const use = el("button", { type:"button", "aria-label":"Поставить макет " + model.name }, ["Поставить макет"]);
+  use.addEventListener("click", () => {
+    replaceState(makeArchiveLayout(model.id),model.name + " на участке. Шаг назад вернёт прежний проект.");
+    frameHouse();
+    archiveDialog.close();
+  });
+  const original = el("a", {href:model.href,target:"_blank",rel:"noopener"}, ["Альбом проекта ↗"]);
+  const actions = el("div", {class:"archive-actions"}, [use,original]);
+  const floors = model.levels === 2 ? "С мансардой" : "Один этаж";
+  archiveCards.append(el("article", {class:"archive-card"}, [
+    photo,el("h3",{},[model.name]),el("small",{},[floors]),
+    el("p",{},[model.description]),actions
+  ]));
+}
+document.getElementById("archive-open").addEventListener("click", () => archiveDialog.showModal());
+document.getElementById("archive-close").addEventListener("click", () => archiveDialog.close());
 new ResizeObserver(() => resize()).observe(canvas.parentElement);
 resize();
 publish();
-setStatus(saved ? "Открыт эскиз, сохранённый в этом браузере." : "Эскиз «"+models[key]+"». Тяните стену или поставьте дверь щелчком по стене.");
+setStatus(state.archive ? "Открыт макет «"+(archiveLayouts.find(model=>model.id===state.archive)?.name || state.archive)+"»." : saved ? "Открыт эскиз, сохранённый в этом браузере." : "Эскиз «"+models[key]+"». Тяните стену или поставьте дверь щелчком по стене.");
 
 window.__build = {
   ready: false,

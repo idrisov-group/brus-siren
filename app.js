@@ -81,7 +81,7 @@
     document.querySelector('[data-sketch="'+selected+'"]').click();
     var area = Number(params.get("area")), rooms = Number(params.get("rooms"));
     if(area>0 && area<=576 && Number.isInteger(rooms) && rooms>0) {
-      document.querySelector('[name="note"]').value=autoNote="Мой вариант «"+sketches[selected].name+"» в 3D. Площадь комнат "+area.toLocaleString("ru-RU")+" м², комнат — "+rooms+". Прошу рассчитать стоимость.";
+      document.querySelector('[name="note"]').value=autoNote="Мой вариант «"+(params.get("archive")?.slice(0,80) || sketches[selected].name)+"» в 3D. Площадь комнат "+area.toLocaleString("ru-RU")+" м², комнат — "+rooms+". Прошу рассчитать стоимость.";
     }
   }
   markChapter();

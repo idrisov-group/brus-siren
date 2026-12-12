@@ -24,6 +24,10 @@ export const WIN_TOP = 2.0;
 export const BOARD_T_CM = 1.8;
 
 export const CATALOG = {
+  stairs: { name: "Лестница", w: 1.05, d: 3.4, h: FLOOR_RISE, snap: false },
+  terrace: { name: "Терраса", w: 3, d: 1.6, h: .32, snap: false },
+  cabinet: { name: "Кухня", w: 2.4, d: .62, h: .90, snap: true },
+  bath: { name: "Ванна", w: .78, d: 1.7, h: .58, snap: false },
   table: { name: "Стол", w: 1.4, d: 0.8, h: 0.75, snap: false },
   chair: { name: "Стул", w: 0.48, d: 0.5, h: 0.9, snap: false },
   bed: { name: "Кровать", w: 1.6, d: 2.05, h: 0.55, snap: true },
@@ -528,7 +532,10 @@ export function sanitize(raw) {
   const state = blankState();
   state.nextId = num(data.nextId, 1, 100000, 1);
   state.floorIndex = num(data.floorIndex, 0, 2, 0);
-  state.roof = data.roof === "flat" || data.roof === "none" ? data.roof : "gable";
+  state.roof = ["flat", "none", "shed", "hip"].includes(data.roof) ? data.roof : "gable";
+  if (typeof data.archive === "string" && /^[a-z0-9-]{1,40}$/.test(data.archive)) {
+    state.archive = data.archive;
+  }
   state.cutaway = Boolean(data.cutaway);
   state.names = {};
   if (data.names && typeof data.names === "object") {
