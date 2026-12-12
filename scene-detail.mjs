@@ -2,7 +2,7 @@ import * as THREE from "three";
 
 const presets = {
   day: {
-    label: "День", sky: 0xd6dfed, ground: 0x789774, up: 0xfff8ed, down: 0xb2c5a4,
+    label: "День", sky: 0x9ccde5, ground: 0x789774, up: 0xfff8ed, down: 0xb2c5a4,
     ambient: 1.47, sun: 0xfff7e7, power: 2.05, position: [-7, 18, 9],
   },
   evening: {
@@ -54,37 +54,93 @@ export function createSceneDetails(scene, renderer, sun, ambient) {
       ctx.fillStyle = random()>.52?"#536f4c27":"#fffbdd59";
       ctx.fillRect(x,y,1+random()*3,1+random()*4);
     }
-  },[22,22]);
+  },[58,58]);
 
   const garden = new THREE.Group();
-  const leaf = new THREE.IcosahedronGeometry(1,1);
-  const crown = new THREE.InstancedMesh(leaf,new THREE.MeshStandardMaterial({roughness:1}),24);
-  const trunk = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(.075,.13,1,7),
-    new THREE.MeshStandardMaterial({color:0x6d5146,roughness:1}),
-    8
-  );
-  const marker = new THREE.Object3D();
-  const random = randomSequence(219);
-  const places = [[-11,-7],[-7,-9],[-3,-10],[3,-10],[8,-9],[11,-7],[-11,-3],[11,-3]];
-  for (const [i,[x,z]] of places.entries()) {
-    const size = .8+random()*.55;
-    marker.position.set(x,size*.7,z);
-    marker.scale.set(size,size*1.4,size);
-    marker.updateMatrix();
-    trunk.setMatrixAt(i,marker.matrix);
-    for (let j=0;j<3;j++) {
-      marker.position.set(x+(j-1)*size*.43,(1.75+j*.4)*size,z+(j%2)*.45);
-      marker.scale.set(size*(1-j*.1),size*.92,size);
+  scene.add(garden);
+  const random=randomSequence(752);
+  const marker=new THREE.Object3D();
+  // Reuse primitive meshes across the whole landscape.
+  function batch(geometry,capacity,shadow=false){
+    const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.94,flatShading:true}),capacity);
+    mesh.count=0;
+    mesh.castShadow=shadow;
+    mesh.receiveShadow=true;
+    garden.add(mesh);
+    return (x,y,z,w,h,d,color,angle=0)=>{
+      marker.position.set(x,y,z);marker.scale.set(w,h,d);marker.rotation.y=angle;
       marker.updateMatrix();
-      crown.setMatrixAt(i*3+j,marker.matrix);
-      crown.setColorAt(i*3+j,new THREE.Color([0x426a54,0x62847a,0x779676][j]));
+      mesh.setMatrixAt(mesh.count,marker.matrix);
+      mesh.setColorAt(mesh.count++,new THREE.Color(color));
+    };
+  }
+  const pick=colors=>colors[Math.floor(random()*colors.length)];
+  const hill=batch(new THREE.IcosahedronGeometry(1,2),40);
+  const pine=batch(new THREE.ConeGeometry(1,1,8),1800,true);
+  const wood=batch(new THREE.CylinderGeometry(.6,1,1,7),600,true);
+  const leaves=batch(new THREE.IcosahedronGeometry(1,1),1800,true);
+  const rock=batch(new THREE.IcosahedronGeometry(1,0),280,true);
+  const reed=batch(new THREE.ConeGeometry(1,1,5),650,true);
+  const meadow=batch(new THREE.IcosahedronGeometry(1,0),1600);
+  for(let i=0;i<40;i++){
+    const t=2*Math.PI*i/40,r=49+random()*26;
+    hill(Math.cos(t)*r,-2,Math.sin(t)*r,14+random()*13,6+random()*11,14+random()*9,pick([0x779b75,0x6b926e,0x9cac68,0x668875]),t);
+  }
+  function tree(x,z,h){
+    wood(x,h*.24,z,h*.033,h*.48,h*.033,0x715543);
+    if(random()<.63){
+      const c=pick([[0x244e44,0x37644f,0x4e795d],[0x204944,0x305856,0x477465],[0x344f39,0x456944,0x608350]]);
+      for(let j=0;j<3;j++){
+        const r=h*(.246-j*.045);
+        pine(x,h*(.423+.175*j),z,r,h*.46,r,c[j],j*.48);
+      }
+    }else{
+      const c=pick([[0x487443,0x668c4e,0x8cae59],[0x648046,0x84a54c,0xa9bc58],[0x38644e,0x527f54,0x70955a]]);
+      for(let j=0;j<3;j++)leaves(x+h*.21*Math.cos(j*2),h*(.54+.1*j),z+h*.13*Math.sin(j*2),h*.25,h*.31,h*.26,c[j],j);
     }
   }
-  crown.castShadow = trunk.castShadow = true;
-  garden.add(crown,trunk);
-  scene.add(garden);
-
+  for(let i=0;i<550;i++){
+    const t=random()*Math.PI*2,r=17+random()*35+Math.sin(t*6)*4;
+    const x=r*Math.cos(t),z=r*Math.sin(t);
+    if(r<18&&(z>0||x< -8))continue;
+    tree(x,z,2+random()*Math.min(6,r*.22));
+  }
+  for(const [x,z,h] of [[-10,-9,4],[-8,-10,3],[-5,-11,4.3],[-1,-10,3],[3,-9,3.8],[4,-10,4.4],[8,-9,2.7],[10,-7,4],[11,-4,3.1],[12,-2,2.4],[-10,5,3.2]])tree(x,z,h);
+  // Shallow irregular shore, sand edge, turquoise shallows and deeper water.
+  const ox=-11.9,oz=-2.5;
+  function shore(t,r){
+    const k=r*(1+.055*Math.sin(5*t)+.042*Math.sin(3*t+.8));
+    return [ox+3.05*k*Math.cos(t),oz+5.75*k*Math.sin(t)];
+  }
+  for(const [r,y,color] of [[1.08,.026,0xcbb782],[1,.045,0x65b9ad],[.86,.055,0x459da4],[.67,.062,0x367f91]]){
+    const shape=new THREE.Shape();
+    for(let i=0;i<96;i++){
+      const [x,z]=shore(i*Math.PI/48,r);
+      if(i===0)shape.moveTo(x,-z);else shape.lineTo(x,-z);
+    }
+    shape.closePath();
+    const water=new THREE.Mesh(new THREE.ShapeGeometry(shape),new THREE.MeshStandardMaterial({color,roughness:.36}));
+    water.rotation.x=-Math.PI/2;water.position.y=y;water.receiveShadow=true;garden.add(water);
+  }
+  for(let i=0;i<100;i++){
+    const t=random()*Math.PI*2,[x,z]=shore(t,1+random()*.1);
+    if(Math.cos(4*t)>.2){
+      const s=.08+random()*.26;
+      rock(x,.04,z,s,s*.7,s*.78,pick([0x868b7d,0xbbb296,0xa5a18b]),t);
+    }else for(let j=0;j<5;j++){
+      const h=.16+random()*.47;
+      reed(x+random()*.3,.04+h*.5,z+random()*.3,.055,h,.04,pick([0x849344,0x70843d,0x9fa84e]));
+    }
+    const [u,v]=shore(t,random()*.91);
+    meadow(u,.074,v,.09+random()*.29,.008,.024,0x98dace,.3);
+  }
+  for(let i=0;i<260;i++){
+    const x=random()*38-19,z=random()*32-16;
+    if((Math.abs(x)<8.6&&Math.abs(z)<6.6)||Math.hypot((x-ox)/3.05,(z-oz)/5.75)<1.23)continue;
+    const h=.08+random()*.26;
+    meadow(x,.02,z,h*1.9,h,h*1.5,pick([0x719044,0x759c55,0x95ad54]),x);
+    for(let j=0;j<4;j++)meadow(x+random()*.45,h,z+random()*.36,.052,.068,.055,pick([0xffdf71,0xfff9dc,0xe2b5f5]));
+  }
   if (renderer.isWebGLRenderer) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;

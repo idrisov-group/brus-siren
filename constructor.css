@@ -39,7 +39,7 @@ header button,header .file{padding:9px}.history{gap:3px}.history button{flex-dir
 .stage{grid-row:2}nav{display:flex;padding:4px;grid-row:3}nav button{margin:0;gap:3px;font-size:10px;padding:5px 0;min-width:46px}nav svg{width:21px;height:21px}
 .panel{display:flex;flex-direction:column;padding:10px 14px 28px;border-top:1px solid var(--line)}.panel>*{flex:none}#catalog{display:flex;overflow-x:auto}#catalog button{min-width:64px}
 .camera{bottom:46px;padding:2px}.camera button{padding:6px;min-width:36px}#status{font-size:11px;bottom:5px;padding:7px 9px}.scene-title{top:8px;left:8px;padding:7px 10px}.scene-title b{font-size:14px}.panel:has(#inspector section:nth-child(2)) #inspector{order:-2}
-.panel.show-items #catalog{order:-1;margin-bottom:12px}
+
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .flat .stage>canvas[aria-hidden]{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -126,7 +126,7 @@ header button,header .file{padding:9px}.history{gap:3px}.history button{flex-dir
 .lib-sheet>.note {line-height:1.35}
 .lib-sheet button {background:#f6ecf1}
 .lib-sheet button[aria-pressed=true] {background:#ffe0ef}
-.flat [data-act="exterior"] {display:none}
+
 #catalog button:last-child {background:white;color:inherit}
 #catalog button:last-child svg {color:#775582}
 #catalog button:last-child[aria-pressed=true] {background:#ffe0ef;color:#9c1755}
@@ -134,7 +134,7 @@ header button,header .file{padding:9px}.history{gap:3px}.history button{flex-dir
   #archive-open {white-space:normal;width:min-content;padding:5px 8px;font-size:11px;min-height:40px}
   header .history {gap:0}
   .history button {padding-inline:4px}
-  .panel.show-items .library-open {order:-3}
+
   .panel.show-items .item-editor {scroll-margin-top:8px}
 }
 @media(max-width:370px){
@@ -179,3 +179,26 @@ dialog.lib-sheet:not([open]){display:none}
 .lib-filters input{flex:1 1 0;width:0}
 .lib-sheet .lib-filters select{flex:none}
 @media(min-width:961px) and (max-width:1150px){header h1{display:none}}
+
+/* One picker shared by category shortcuts and the full catalog. */
+.actions [data-act=roof]{grid-column:auto}
+.camera [data-act=cutaway]{background:#f9d8e8;color:#832451;padding:4px 9px}
+.camera [data-act=cutaway] svg{width:28px;height:28px}
+#catalog{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#catalog button{min-width:0;gap:4px;padding:8px 0;line-height:1.2;font-size:10.5px}
+#catalog button:hover{border-color:#e899bb;color:#9c1755;background:#fff1f7}
+.panel.show-items #catalog{order:-4;margin-bottom:0}
+.panel.show-items .library-open{order:-3}
+.lib-sheet .lib-tabs{flex-wrap:wrap;gap:5px;position:relative}
+.lib-sheet .lib-tabs button{font-size:13px;min-height:33px;padding:6px 12px}
+.lib-sheet .lib-tabs button[aria-pressed=true]{color:white;background:#50234d}
+.lib-sheet .lib-tabs button:hover:not([aria-pressed=true]){background:#f9d8e8}
+.lib-sheet .lib-head h2{margin:0}
+.lib-sheet .lib-filters select{width:auto}
+@media(max-width:740px),(max-height:640px){
+ .lib-sheet .lib-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
+ .lib-sheet .lib-tabs button{min-height:39px}
+ .lib-sheet .note{display:none}
+ .lib-sheet .lib-filters select{font-size:13px;max-width:40%}
+ .lib-sheet .lib-results{min-height:0}
+}

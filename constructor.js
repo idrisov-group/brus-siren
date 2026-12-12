@@ -47,7 +47,16 @@ let shift = false;
 let measure = [];
 let pointer = null;
 let itemDrag = null;
-let showExterior = false;
+// Viewing a project never changes its geometry or consumes an undo step.
+const views=[
+  ["Контур стен","M2 14l10-5 10 5-10 5zM2 14v2l10 5 10-5v-2M12 19v2"],
+  ["Ближние стены срезаны","M2 15V8l10-5 10 5v7l-10 5zM12 3v7M2 15l10-5 10 5"],
+  ["Все стены","M2 8l10-5 10 5v8l-10 5-10-5zM2 8l10 5 10-5M12 13v8"],
+  ["Дом с крышей","M2 11l10-9 10 9M5 9v12h14V9M10 21v-7h4v7"]
+];
+let view=state.floors.some(f=>f.walls.length)?3:2;
+let showExterior=view===3, editingTool="wall";
+if(showExterior)tool="camera";
 let lightMode = "day";
 
 let renderer, flat = false, flatPreview;
@@ -102,7 +111,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setClearColor(0xf6e7ff, 1);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xf6e7ff, 26, 64);
+scene.fog = new THREE.Fog(0xb2d5e8, 39, 106);
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = !reduced;
@@ -158,6 +167,7 @@ scene.add(measureLine);
 
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
+if(flat){view=2;showExterior=false;tool="wall"}
 const wallMeshes = [];
 let pickRoot = new THREE.Group();
 
@@ -192,7 +202,7 @@ function roofName() {
   if (state.roof === "shed") return "односкатная";
   if (state.roof === "hip") return "четырёхскатная";
   if (state.roof === "flat") return "плоская";
-  if (state.roof === "none") return "без крыши";
+  if (state.roof === "none") return showExterior ? "эскиз двускатной" : "не выбрана";
   return "двускатная";
 }
 
@@ -204,15 +214,17 @@ function refreshChrome() {
   document.querySelector("[data-act='redo']").disabled = !redo.length;
   document.querySelector("[data-act='floor-down']").disabled = !state.floorIndex;
   document.querySelector("[data-act='floor-up']").disabled = state.floorIndex === 2;
-  document.querySelector("[data-act='exterior']").setAttribute("aria-pressed", showExterior ? "true" : "false");
   document.querySelector(".panel").classList.toggle("show-items",tool === "furniture");
-  document.querySelector("[data-act='cutaway']").setAttribute("aria-pressed", state.cutaway ? "true" : "false");
+  const toggle=document.querySelector("[data-act='cutaway']");
+  toggle.title=views[view][0]+" → "+views[(view+1)%4][0];
+  toggle.setAttribute("aria-label",toggle.title);
+  toggle.innerHTML=`<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${views[view][1]}"/></svg>`;
   document.querySelector("[data-act='roof'] span").textContent = "Крыша: " + roofName();
   for (const button of document.querySelectorAll("[data-tool]")) {
     button.setAttribute("aria-pressed", button.dataset.tool === tool ? "true" : "false");
   }
-  for (const button of document.querySelectorAll("[data-kind]")) {
-    button.setAttribute("aria-pressed", tool === "furniture" && button.dataset.kind === armed ? "true" : "false");
+  for (const button of document.querySelectorAll("#catalog [data-category]")) {
+    button.setAttribute("aria-pressed", tool === "furniture" && button.dataset.category === library?.category(armed) ? "true" : "false");
   }
   controls.touches.ONE = tool === "camera" ? THREE.TOUCH.ROTATE : -1;
   controls.mouseButtons.LEFT = tool === "camera" ? THREE.MOUSE.ROTATE : -1;
@@ -464,9 +476,9 @@ function wallGroup(wall, base, exporting = false) {
   const wood = mat(style?.siding || 0xeec49a, { map: details?.timber || null });
   for (const [a, b, y0, y1] of spans) {
     const mesh = addBox(group, b - a, y1 - y0, WALL_T, (a + b) / 2, base + (y0 + y1) / 2, 0, wood.clone());
-    if(y0===0) addBox(group,b-a,.14,WALL_T+.026,(a+b)/2,base+.128,0,mat(0xf3e3cd));
+    if(y0===0) addBox(group,b-a,.14,WALL_T+.026,(a+b)/2,base+.128,0,mat(0xf3e3cd)).userData.trim=true;
     mesh.userData.cutaway = true;
-    if (!exporting) wallMeshes.push(mesh);
+
     const uv = mesh.geometry.attributes.uv;
     for (let i=0;i<uv.count;i++) {
       uv.setXY(i, uv.getX(i) * (b-a)/2.5, (y0 + uv.getY(i)*(y1-y0))/2.1);
@@ -500,9 +512,12 @@ function wallGroup(wall, base, exporting = false) {
     group.add(hinge);
     tag(hinge, { type: "opening", id: hole.opening.id, wallId: wall.id });
   }
+  if(!exporting)for(const part of group.children){
+    if(!part.userData.trim)wallMeshes.push(part);
+  }
   tag(group, { type: "wall", id: wall.id, ux, uz });
   wood.dispose();
-  if (!exporting && selected && selected.type === "wall" && selected.id === wall.id) {
+  if (!exporting && selected && view!==0 && !showExterior && selected.type === "wall" && selected.id === wall.id) {
     const line = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(len, WALL_H, WALL_T + 0.02)),
       new THREE.LineBasicMaterial({ color: 0xe23e8c })
@@ -697,7 +712,7 @@ function rebuild() {
   disposeObject(world);
   world.clear();
   wallMeshes.length = 0;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mat(palette?.ground || 0xe6dfee, {map:details?.grass || null}));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), mat(palette?.ground || 0xe6dfee, {map:details?.grass || null}));
   ground.rotation.x = -Math.PI / 2;
   ground.material.side = THREE.DoubleSide;
   world.add(ground);
@@ -708,7 +723,6 @@ function rebuild() {
   deck.material.side = THREE.DoubleSide;
   deck.receiveShadow = true;
   world.add(deck);
-  if (details) details.garden.visible = showExterior;
   if (!showExterior) addGrid();
   addStructure(world);
   world.updateMatrixWorld(true);
@@ -749,7 +763,7 @@ function addStructure(root, exporting = false) {
       storey.add(object);
       if (!exporting && bounds && item.kind!=="terrace") storey.add(contact(item,base));
     }
-    if (index === top && bounds && state.roof !== "none" && (exporting || showExterior || !(state.archive && state.cutaway))) {
+    if (index === top && bounds && (exporting ? state.roof !== "none" : showExterior)) {
       addRoof(storey, bounds, base + WALL_H);
     }
     root.add(storey);
@@ -789,24 +803,25 @@ const midPoint = new THREE.Vector3();
 const toTarget = new THREE.Vector3();
 
 function applyCutaway() {
-  const y0 = state.floorIndex * FLOOR_RISE;
-  const inside = Math.abs(camera.position.x) < HALF_W && Math.abs(camera.position.z) < HALF_D
-    && camera.position.y > y0 + 0.5 && camera.position.y < y0 + WALL_H + 0.15;
-  const on = !showExterior && (state.cutaway || inside);
   camPoint.copy(camera.position).sub(controls.target);
-  for (const mesh of wallMeshes) {
-    let fade = false;
-    if (on) {
-      mesh.getWorldPosition(midPoint);
-      toTarget.copy(midPoint).sub(controls.target);
-      const along = camPoint.dot(toTarget);
-      fade = along > 0.4 && along < camPoint.lengthSq();
-    }
-    mesh.material.opacity = fade ? 0.13 : 1;
-    mesh.material.transparent = fade;
-    mesh.material.depthWrite = !fade;
-    mesh.castShadow = !fade;
+  camPoint.y=0;
+  for(const part of wallMeshes){
+    if(view!==1){part.visible=view!==0;continue}
+    part.getWorldPosition(midPoint);
+    toTarget.copy(midPoint).sub(controls.target);
+    part.visible=camPoint.dot(toTarget)<=.4;
   }
+}
+
+function changeView(next){
+  const wasOutside=showExterior;
+  view=next;
+  showExterior=view===3;
+  if(showExterior&&!wasOutside){editingTool=tool;setTool("camera")}
+  else if(!showExterior&&wasOutside)setTool(editingTool);
+  rebuild();
+  refreshChrome();
+  setStatus(views[view][0]+(showExterior&&state.roof==="none"?" · предпросмотр двускатной крыши":""));
 }
 
 function planPoint(x, z) {
@@ -1080,6 +1095,9 @@ function firstHit(event) {
   const hits = raycaster.intersectObjects(pickRoot.children, true);
   for (const hit of hits) {
     let object = hit.object;
+    let visible=true;
+    for(let parent=object;parent;parent=parent.parent)if(!parent.visible){visible=false;break}
+    if(!visible)continue;
     while (object && !object.userData.pick) object = object.parent;
     if (object && object.userData.pick) return { pick: object.userData.pick, point: hit.point };
   }
@@ -1164,7 +1182,9 @@ function deletePick(pick) {
 function replaceState(next, message) {
   remember();
   state = next;
-  showExterior = false;
+  view=(!flat&&state.archive)?3:state.cutaway?1:2;
+  showExterior=view===3;
+  tool=showExterior?"camera":"wall";editingTool="wall";
   selected = null;
   chain = null;
   measure = [];
@@ -1221,7 +1241,7 @@ function dolly(factor) {
 
 function setTool(next) {
   if (showExterior && next !== "camera") {
-    showExterior = false;
+    view=1;showExterior=false;
     rebuild();
   }
   if(flat && next==="camera") return;
@@ -1386,20 +1406,8 @@ function worldToClient(x, z) {
 let library;
 function bootCatalog() {
   const catalog = document.getElementById("catalog");
-  for (const [kind, spec] of Object.entries(CATALOG)) {
-    if (spec.pack) continue;
-    const button = el("button", { type: "button", "data-kind": kind }, [spec.name]);
-    button.addEventListener("click", () => {
-      armed = kind;
-      setTool("furniture");
-      setStatus(spec.name + ". Щёлкните по полу.");
-    });
-    button.insertAdjacentHTML("afterbegin",symbols[kind] || '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m3 10 9-6 9 6v9H3zm4 9v-4h10v4"/></svg>');
-    catalog.append(button);
-  }
-  // Библиотеки мебели. Кнопка «Модели» дописывается сюда, панель эскиза не разъезжается.
   library = mountInteriorLibraries({
-    catalog, specs:CATALOG, THREE, build:furnitureGroup, dispose:disposeObject,
+    catalog, symbols, specs:CATALOG, THREE, build:furnitureGroup, dispose:disposeObject,
     stage: document.querySelector(".stage"),
     setStatus,
     arm(kind) {
@@ -1428,13 +1436,8 @@ document.body.addEventListener("click", (event) => {
     rebuild();
     setStatus(lightMode === "evening" ? "Вечерний свет." : "Дневной свет.");
   }
-  if (act === "exterior") {
-    showExterior = !showExterior;
-    if (showExterior) setTool("camera");
-    else setTool("wall");
-    rebuild();
-    setStatus(showExterior ? "Фасад. Вращайте дом мышью или пальцем." : "Редактирование этажа.");
-  }
+  if (act === "cutaway") changeView((view+1)%4);
+  if (showExterior && ["floor-up","floor-down","lift"].includes(act)) changeView(1);
   if (act === "orbit-l") orbitYaw(0.25);
   if (act === "orbit-r") orbitYaw(-0.25);
   if (act === "zoom-in") dolly(0.82);
@@ -1466,14 +1469,8 @@ document.body.addEventListener("click", (event) => {
     remember();
     const roofs = ["none", "gable", "shed", "hip", "flat"];
     state.roof = roofs[(roofs.indexOf(state.roof) + 1) % roofs.length];
-    if (state.archive && state.roof !== "none") state.cutaway = false;
+    changeView(state.roof==="none"?2:3);
     publish();
-  }
-  if (act === "cutaway") {
-    remember();
-    state.cutaway = !state.cutaway;
-    publish();
-    setStatus(state.cutaway ? "Ближние стены срезаны." : "Стены снова целые.");
   }
   if (act === "sample") replaceState(presetState(key), "Эскиз «"+models[key]+"». Две комнаты, дверь и окна.");
   if (act === "blank") replaceState(blankState(), "Участок пуст. Отмена вернёт прежний эскиз.");
@@ -1554,6 +1551,7 @@ canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 window.addEventListener("resize", resize);
 
 document.getElementById("top").addEventListener("click", () => {
+  if(showExterior)changeView(0);
   if (camera.position.y-controls.target.y > controls.getDistance()*.99) frameHouse();
   else {
     camera.position.copy(controls.target).add(new THREE.Vector3(0, Math.min(36,Math.max(21,20/camera.aspect)), .01));
