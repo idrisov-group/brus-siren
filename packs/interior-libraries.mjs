@@ -235,9 +235,12 @@ function prefix(pack) {
 export function mountInteriorLibraries({ catalog, stage, setStatus, arm }) {
   const open = document.createElement("button");
   open.type = "button";
-  open.textContent = "Модели";
+  open.textContent = "Мебель и модели";
+  open.className = "library-open";
   open.title = "Polyfork, Sweet Home 3D и дома Ladybug";
-  catalog.append(open);
+  open.setAttribute("aria-expanded", "false");
+  catalog.before(open);
+  open.insertAdjacentHTML("afterbegin",'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m12 2 10 5v10l-10 5-10-5V7Zm0 10L2 7m10 5 10-5M12 12v10"/></svg>');
 
   const sheet = document.createElement("div");
   sheet.className = "lib-sheet";
@@ -256,10 +259,15 @@ export function mountInteriorLibraries({ catalog, stage, setStatus, arm }) {
   results.className = "lib-results";
   const foot = document.createElement("p");
   foot.className = "note";
+  const heading = document.createElement("h2");
+  heading.textContent = "Каталог мебели и моделей";
+  const instructions = document.createElement("p");
+  instructions.className = "note";
   const close = document.createElement("button");
   close.type = "button";
   close.textContent = "Закрыть";
-  sheet.append(tabs, search, results, foot, close);
+  sheet.append(heading, instructions, tabs, search, results, foot, close);
+  let choose = arm;
 
   let pack = "polyfork";
   const tabButtons = [
@@ -295,9 +303,9 @@ export function mountInteriorLibraries({ catalog, stage, setStatus, arm }) {
       const spec = item.note || item.creator || "Polyfork";
       button.title = spec;
       button.addEventListener("click", () => {
-        sheet.hidden = true;
-        arm(prefix(pack) + item.id);
-        setStatus((item.title || item.name) + ". Щёлкните по полу.");
+        hide();
+        choose(prefix(pack) + item.id);
+        if (choose === arm) setStatus((item.title || item.name) + ". Щёлкните по полу, чтобы поставить.");
       });
       results.append(button);
     }
@@ -309,20 +317,31 @@ export function mountInteriorLibraries({ catalog, stage, setStatus, arm }) {
     }
   }
 
-  open.addEventListener("click", () => {
+  function show(kind, onChoose = arm) {
+    choose = onChoose;
+    const currentPack = kind?.split(":")[0];
+    pack = {pf:"polyfork",sh:"sweethome",lb:"ladybug"}[currentPack] || "sweethome";
+    search.value = "";
+    instructions.textContent = choose === arm ?
+      "Выберите модель, затем нажмите на пол. Щелчок по поставленному предмету открывает его размеры и поворот." :
+      "Выберите новую модель для этого предмета. Его место и поворот сохранятся.";
     sheet.hidden = false;
+    open.setAttribute("aria-expanded","true");
     draw();
     search.focus();
-  });
-  close.addEventListener("click", () => {
+  }
+  function hide() {
     sheet.hidden = true;
+    open.setAttribute("aria-expanded","false");
     open.focus();
-  });
+  }
+  open.addEventListener("click", () => show());
+  close.addEventListener("click", hide);
   search.addEventListener("input", draw);
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !sheet.hidden) {
-      sheet.hidden = true;
-      open.focus();
+  sheet.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      hide();
     }
   });
 
@@ -344,4 +363,5 @@ export function mountInteriorLibraries({ catalog, stage, setStatus, arm }) {
     });
     legal.append(document.createTextNode(". Знаки The Sims не используются."));
   }
+  return { button:open, open:show };
 }
