@@ -54,8 +54,13 @@ const views=[
   ["Все стены","M2 8l10-5 10 5v8l-10 5-10-5zM2 8l10 5 10-5M12 13v8"],
   ["Дом с крышей","M2 11l10-9 10 9M5 9v12h14V9M10 21v-7h4v7"]
 ];
+const VIEW_KEY="siren-wall-view-v1";
 let view=state.floors.some(f=>f.walls.length)?3:2;
-let showExterior=view===3, editingTool="wall";
+try {
+  const savedView=localStorage.getItem(VIEW_KEY);
+  if (/^[0-3]$/.test(savedView)) view=Number(savedView);
+} catch { /* Browsers with storage disabled retain the selection in memory. */ }
+let showExterior=view===3;
 if(showExterior)tool="camera";
 let lightMode = "day";
 
@@ -683,6 +688,12 @@ function addGrid() {
 function addFloorSlab(parent, bounds, base, below) {
   const { minX, maxX, minZ, maxZ } = bounds;
   const surfaces = [];
+  // The structural deck fills the interval between the lower wall and the
+  // upper floor datum. Reuse the floor cutout so stairs stay unobstructed.
+  const thickness=FLOOR_RISE-WALL_H;
+  const edge=WALL_T/2;
+  const siding=archiveLayouts.find(model=>model.id===state.archive)?.siding || 0xeec49a;
+  const slabMaterial=base>0 ? mat(siding,{map:details?.timber||null}) : null;
   const stair = below?.furniture.find(item => item.kind === "stairs");
   if (stair) {
     const c = Math.abs(Math.cos(stair.yaw)), s = Math.abs(Math.sin(stair.yaw));
@@ -696,7 +707,20 @@ function addFloorSlab(parent, bounds, base, below) {
   }
   if (!surfaces.length) surfaces.push([minX,maxX,minZ,maxZ]);
   for (const [x0,x1,z0,z1] of surfaces) {
-    if (x1-x0 < .025 || z1-z0 < .025) continue;
+    if (x1<=x0 || z1<=z0) continue;
+    if (slabMaterial) {
+      const left=x0===minX ? x0-edge : x0, right=x1===maxX ? x1+edge : x1;
+      const front=z0===minZ ? z0-edge : z0, back=z1===maxZ ? z1+edge : z1;
+      const slab=addBox(parent,right-left,thickness,back-front,
+        (left+right)/2,base-thickness/2,(front+back)/2,slabMaterial);
+      slab.name="FloorSlab";
+      const uv=slab.geometry.attributes.uv;
+      for(let i=0;i<uv.count;i++){
+        const side=i<8;
+        uv.setXY(i,uv.getX(i)*(side?back-front:right-left)/2.5,
+          uv.getY(i)*(i>=8&&i<16?back-front:thickness)/2.1);
+      }
+    }
     const steps = Math.ceil((z1-z0)/.21);
     for (let i=0;i<steps;i++) {
       const dz = (z1-z0)/steps;
@@ -749,6 +773,7 @@ function addStructure(root, exporting = false) {
     const level = state.floors[index];
     const base = index * FLOOR_RISE;
     const storey = new THREE.Group();
+    storey.userData.level=index;
     storey.name = "Floor_" + (index+1);
     const bounds = boundsOf(level.walls);
     if (bounds) addFloorSlab(storey, bounds, base, state.floors[index-1]);
@@ -764,7 +789,10 @@ function addStructure(root, exporting = false) {
       if (!exporting && bounds && item.kind!=="terrace") storey.add(contact(item,base));
     }
     if (index === top && bounds && (exporting ? state.roof !== "none" : showExterior)) {
-      addRoof(storey, bounds, base + WALL_H);
+      const roofRoot=new THREE.Group();
+      roofRoot.userData.roof=true;
+      addRoof(roofRoot, bounds, base + WALL_H);
+      storey.add(roofRoot);
     }
     root.add(storey);
   }
@@ -814,11 +842,9 @@ function applyCutaway() {
 }
 
 function changeView(next){
-  const wasOutside=showExterior;
   view=next;
   showExterior=view===3;
-  if(showExterior&&!wasOutside){editingTool=tool;setTool("camera")}
-  else if(!showExterior&&wasOutside)setTool(editingTool);
+  try { localStorage.setItem(VIEW_KEY,String(view)); } catch {}
   rebuild();
   refreshChrome();
   setStatus(views[view][0]+(showExterior&&state.roof==="none"?" · предпросмотр двускатной крыши":""));
@@ -1096,10 +1122,17 @@ function firstHit(event) {
   for (const hit of hits) {
     let object = hit.object;
     let visible=true;
-    for(let parent=object;parent;parent=parent.parent)if(!parent.visible){visible=false;break}
+    for(let parent=object;parent;parent=parent.parent){
+      if(!parent.visible){visible=false;break}
+      if(parent.userData.roof)return null;
+      if(parent.userData.level!==undefined && parent.userData.level!==state.floorIndex)return null;
+    }
     if(!visible)continue;
     while (object && !object.userData.pick) object = object.parent;
-    if (object && object.userData.pick) return { pick: object.userData.pick, point: hit.point };
+    if (!object) continue;
+    // In outline view demolition only targets furniture, even over a baseboard.
+    if(tool==="delete" && view===0 && object.userData.pick.type!=="furniture")continue;
+    return { pick: object.userData.pick, point: hit.point };
   }
   return null;
 }
@@ -1182,9 +1215,7 @@ function deletePick(pick) {
 function replaceState(next, message) {
   remember();
   state = next;
-  view=(!flat&&state.archive)?3:state.cutaway?1:2;
-  showExterior=view===3;
-  tool=showExterior?"camera":"wall";editingTool="wall";
+  hidePreview();
   selected = null;
   chain = null;
   measure = [];
@@ -1240,10 +1271,6 @@ function dolly(factor) {
 }
 
 function setTool(next) {
-  if (showExterior && next !== "camera") {
-    view=1;showExterior=false;
-    rebuild();
-  }
   if(flat && next==="camera") return;
   if(next==="furniture") document.querySelector(".panel").scrollTop=0;
   tool = next;
@@ -1356,8 +1383,9 @@ function onPointerUp(event) {
     } else setStatus("Вторая точка рулетки.");
     return;
   }
-  if (tool === "delete" && snapshot.hit && !snapshot.moved) {
-    deletePick(snapshot.hit.pick);
+  if (tool === "delete" && !snapshot.moved) {
+    if(snapshot.hit)deletePick(snapshot.hit.pick);
+    else setStatus(view===0?"Выберите предмет. Стены скрыты и защищены.":"Выберите объект на текущем этаже.");
     return;
   }
   if (tool === "furniture") {
@@ -1437,7 +1465,6 @@ document.body.addEventListener("click", (event) => {
     setStatus(lightMode === "evening" ? "Вечерний свет." : "Дневной свет.");
   }
   if (act === "cutaway") changeView((view+1)%4);
-  if (showExterior && ["floor-up","floor-down","lift"].includes(act)) changeView(1);
   if (act === "orbit-l") orbitYaw(0.25);
   if (act === "orbit-r") orbitYaw(-0.25);
   if (act === "zoom-in") dolly(0.82);
@@ -1469,7 +1496,6 @@ document.body.addEventListener("click", (event) => {
     remember();
     const roofs = ["none", "gable", "shed", "hip", "flat"];
     state.roof = roofs[(roofs.indexOf(state.roof) + 1) % roofs.length];
-    changeView(state.roof==="none"?2:3);
     publish();
   }
   if (act === "sample") replaceState(presetState(key), "Эскиз «"+models[key]+"». Две комнаты, дверь и окна.");
@@ -1551,7 +1577,6 @@ canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 window.addEventListener("resize", resize);
 
 document.getElementById("top").addEventListener("click", () => {
-  if(showExterior)changeView(0);
   if (camera.position.y-controls.target.y > controls.getDistance()*.99) frameHouse();
   else {
     camera.position.copy(controls.target).add(new THREE.Vector3(0, Math.min(36,Math.max(21,20/camera.aspect)), .01));
