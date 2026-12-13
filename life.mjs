@@ -14,10 +14,10 @@ function ball(g,c,x,y,z,w,h,d){return part(g,c,x,y,z,w,h,d,orb)}
 const sizes={baby:[.225,.455,.718,.74],child:[.272,.539,.78,1.18],teen:[.277,.53,.787,1.52],young:[.28,.519,.794,1.73],old:[.283,.523,.789,1.62]};
 // Key poses sampled by phase from En3D StandardWalk (36 frames), slowed for indoor walking.
 const stride=[0,.47,.92,.78,.43,.08,-.34,-.8,-1,-.83,-.45,-.12];
-// Keep one reusable rig. Reparent only when the same inspection is still active.
-let visitorLoad;
-function loadVisitor(){
- if(!visitorLoad)visitorLoad=new GLTFLoader().loadAsync('./visitor-13.glb').then(({scene:root})=>{
+// Cache each rig independently across inspections.
+const rigs=new Map();
+function loadVisitor(role){
+ if(!rigs.has(role))rigs.set(role,new GLTFLoader().loadAsync('./'+role+'-13.glb').then(({scene:root})=>{
   const bones={};
   root.traverse(o=>{
    if(o.isBone)bones[o.name]=o;
@@ -44,10 +44,15 @@ function loadVisitor(){
     bones['calf_'+side].rotation.x=walk?.58*Math.max(0,sign*Math.cos(phase)):0;
     bones['upperarm_'+side].rotation.set(reach&&wave?-1.25:reach&&think?-.46:step*.31,0,sign*(reach&&wave?.78:.045));
     bones['lowerarm_'+side].rotation.set(reach&&wave?-1.33:reach&&think?-1.88:-.08-Math.abs(step)*.13,0,reach&&wave?.32*Math.sin(t*6):reach&&think?.64:0);
+    if(action==='door'&&!reach){
+     bones.upperarm_l.rotation.set(-1.0,0,.22);
+     bones.lowerarm_l.rotation.set(-.58,0,.24);
+     bones.head.rotation.x=.16
+    }
    }
   }};
- }).catch(error=>{visitorLoad=null;throw error});
- return visitorLoad
+ }).catch(error=>{rigs.delete(role);throw error}));
+ return rigs.get(role)
 }
 function person(parent,p){
  const {age,female,color,boss,driver}=p,[k,hip,shoulder,h]=sizes[age],suit=boss||driver,
@@ -158,7 +163,33 @@ function shell(parent,key,sections,color,shine=.26){
  if(!carParts.has(color))carParts.set(color,new T.MeshStandardMaterial({color,roughness:shine,metalness:.36,side:T.DoubleSide}));
  const m=new T.Mesh(geo,carParts.get(color));parent.add(m);m.castShadow=m.receiveShadow=true;return m
 }
-function vehicle(parent,van){
+let sedanLoad;
+function loadSedan(){
+ return sedanLoad??=new GLTFLoader().loadAsync('./sedan-13.glb').then(({scene})=>{
+  const wheels=scene.children.filter(o=>o.name.startsWith('Wheel')),door=scene.getObjectByName('Door');
+  if(!door||wheels.length!==4)throw Error('Incomplete W223');
+  // Soft bands of sky and trees for the paint and glazing, without an external HDR map.
+  const sky=document.createElement('canvas');sky.width=512;sky.height=256;
+  const ctx=sky.getContext('2d'),grad=ctx.createLinearGradient(0,0,0,256);
+  for(const [y,c] of [[0,'#282a30'],[.39,'#555962'],[.48,'#182720'],[.52,'#f8f3de'],[.64,'#a0c8e6'],[.85,'#f6fbff'],[1,'#637f9a']])grad.addColorStop(y,c);
+  ctx.fillStyle=grad;ctx.fillRect(0,0,512,256);
+  const env=new T.CanvasTexture(sky);env.mapping=T.EquirectangularReflectionMapping;env.colorSpace=T.SRGBColorSpace;
+  scene.traverse(o=>{
+   if(!o.isMesh)return;
+   o.castShadow=true;
+   const m=o.material;
+   if(/Onyx|Glass|Chrome|Alloy/.test(m.name)){m.envMap=env;m.envMapIntensity=.78}
+   if(m.name.endsWith('_Glass')){m.color.setHex(0x294058);m.roughness=.21}
+   if(m.name.endsWith('_LED'))m.emissiveIntensity=2;
+  });
+  scene.rotation.y=Math.PI;
+  // Dark interior behind the opening on the passenger side.
+  part(scene,0x101116,.66,.68,.54,1.16,1.04,.08);
+  part(scene,0x181a20,.79,.62,.61,.66,.53,.24);
+  return {scene,wheels,door}
+ }).catch(error=>{sedanLoad=null;throw error})
+}
+function vehicle(parent,van,sedan){
  const g=group(parent),ink=van?0x245268:0x101521,glass=0x293c50,chrome=0xcad4db,wheels=[];
  if(!carParts.has('shade')){
   const cv=document.createElement('canvas');cv.width=cv.height=96;
@@ -169,6 +200,7 @@ function vehicle(parent,van){
   carParts.set('footprint',new T.PlaneGeometry(7.1,3.08));
  }
  const shade=new T.Mesh(carParts.get('footprint'),carParts.get('shade'));shade.rotation.x=-Math.PI/2;shade.position.y=.006;g.add(shade);
+ if(sedan){g.add(sedan.scene);return {g,wheels:sedan.wheels,door:sedan.door,sedan}}
  shell(g,'lower',[
  [-2.63,.62,.001,.001],[-2.57,.62,.24,.71],[-2.4,.66,.39,.91],[-1.85,.66,.43,.95],
  [-1,.63,.415,.96],[.3,.62,.408,.96],[1.5,.62,.4,.956],[2.17,.61,.355,.92],
@@ -508,32 +540,39 @@ export function createLife(api){
   const entry=door?(door.x-cx)*Math.cos(angle)-(door.z-cz)*Math.sin(angle):0;
   return {cx,cz,w,d,entry,door,angle};
  }
- function start(visit){
+ function start(visit,[boss,driver,sedan]=[]){
   const back=mode;
   if(back==='build')enter();
   mode='film';api.state.floorIndex=0;api.changeView(3,false);controls.enabled=false;
   const {cx,cz,w,d,entry,door,angle}=frontage();
   const local=group(scene,cx,0,cz);local.rotation.y=angle;
-  let car=vehicle(local,!visit);
+  let car=vehicle(local,!visit,sedan);
   movie={visit,back,local,w,d,entry,door,angle,car,time:0,captured:false,inside:false};
   if(visit){
-   movie.boss=person(local,{boss:true,color:0x20202a,age:'young'});
-   const inspection=movie;
-   loadVisitor().then(model=>{
-    if(movie!==inspection)return;
-    const old=inspection.boss.root;
-    model.root.visible=old.visible;
-    model.root.position.copy(old.position);model.root.rotation.copy(old.rotation);
-    local.remove(old);local.add(model.root);inspection.boss=model;
-   }).catch(error=>console.warn('Резервный персонаж осмотра',error));
-   movie.driver=person(local,{driver:true,color:0x30384b,age:'young'});
+   movie.boss=boss||person(local,{boss:true,color:0x20202a,age:'young'});
+   movie.driver=driver||person(local,{driver:true,color:0x30384b,age:'young'});
+   if(boss)local.add(boss.root);
+   if(driver)local.add(driver.root);
   }else for(let a of family)local.add(a.root);
   fill.visible=true;
   fill.position.set(Math.sin(angle)*7,6,Math.cos(angle)*7);
   bar();film(0);status(visit?'Идрисов · осмотр дома':'Новоселье')
  }
- $('visit').addEventListener('pointerenter',()=>loadVisitor().catch(()=>{}),{once:true});
- $('visit').onclick=()=>start(true);
+ function prepareVisit(){
+  return [loadVisitor('visitor'),loadVisitor('driver'),loadSedan()].map(p=>p.catch(e=>{console.warn('Резервная модель визита',e);return null}))
+ }
+ $('visit').addEventListener('pointerenter',()=>prepareVisit(),{once:true});
+ $('visit').onclick=async()=>{
+  if(movie||$('visit').disabled)return;
+  $('visit').disabled=true;status('Готовим приезд Идрисова…');
+  const assets=[],before=mode;
+  let timer;
+  try{
+   const ready=Promise.all(prepareVisit().map((p,i)=>p.then(model=>{assets[i]=model})));
+   await Promise.race([ready,new Promise(resolve=>{timer=setTimeout(resolve,12000)})]);
+   if(!movie&&before===mode&&!document.querySelector('dialog[open]'))start(true,assets)
+  }finally{clearTimeout(timer);$('visit').disabled=false}
+ };
  $('skip').onclick=()=>{if(!movie.visit&&!movie.captured)film(14+Math.max(0,family.length-3)*.49);finish()};
  function takePhoto(){
   const out=document.createElement('canvas'),ctx=out.getContext('2d'),aspect=1.6;
@@ -561,14 +600,15 @@ export function createLife(api){
    camera.lookAt(local.localToWorld(V(u,v,r)))
   };
   car.g.position.set(-16*(1-clamp(t/3))**2+20*clamp((t-(visit?10:7+extra))/3)**2,.04,road);
-  for(const wheel of car.wheels)wheel.rotation.z=-car.g.position.x/.37;
+  for(const wheel of car.wheels)wheel.rotation.z=(car.sedan?1:-1)*car.g.position.x/.37;
   car.g.visible=t<(visit?13:10+extra);
-  car.door.rotation.y=-1.2*(smooth((t-(visit?4:3))/.8)-smooth((t-(visit?8:6+extra))/.8));
+  car.door.rotation.y=-1.2*(smooth((t-(visit?4.45:3))/.8)-smooth((t-(visit?7.7:6+extra))/.8));
   const ratio=Math.max(1,1.45/camera.aspect);
 
   const cx=car.g.position.x;
-  if(t<3)frame(cx+5.2*ratio,1.45+.68*smooth(t/3),road+(4.3+t*.32)*ratio,cx,.88,road);
+  if(t<3)frame(cx+6.25*ratio,1.45+.68*smooth(t/3),road+(5.4+t*.32)*ratio,cx,.88,road);
   else frame(5.4*ratio,2.1,road-4.3*ratio,-.35,1,road-1.1);
+  if(visit&&t>=3&&t<=6.4)frame(1.05*ratio,1.7,road-5.32*ratio,-.43,1.02,road-1.12);
   if(!visit){
    t-=extra;
    const n=family.length,dist=Math.max(7.45,n*.6+1.2),photo=t>=11&&t<16;
@@ -602,11 +642,12 @@ export function createLife(api){
   const {boss,driver}=m;
   const chapter=t<10?'Приезд':t<63?'Осмотр фасадов':t<76?'Осмотр внутри':'Итоги осмотра';
   if(m.chapter!==chapter){m.chapter=chapter;status('Идрисов · '+chapter)}
-  driver.root.visible=t>3&&t<10;driver.root.position.set(.96-.92*(smooth((t-3)/1.5)-smooth((t-8)/2)),.039,road-1.63);
-  driver.root.rotation.y=t<4.5?-Math.PI/2:t>8?Math.PI/2:Math.PI*.12;
-  driver.pose(t<4.5||t>8?'walk':'door',clock);
+  const approach=smooth((t-3)/1.55)-smooth((t-8.75)/1.25);
+  driver.root.visible=t>3&&t<10;driver.root.position.set(.78-2.27*approach,.032,road-1.23-.59*approach);
+  driver.root.rotation.y=t<4.55?-1.85:t>8.75?1.28:1.08;
+  driver.pose(t<4.55||t>8.75?'walk':'door',clock);
   boss.root.visible=t>=5;
-  const path=[[5,-1.06,road-1.64],[10,0,d+2],[12,0,d+2],[17,w+1.6,d+1.6],[21,w+1.6,d+1.6],[29,w+1.6,-d-1.6],[33,w+1.6,-d-1.6],[42,-w-1.6,-d-1.6],[46,-w-1.6,-d-1.6],[54,-w-1.6,d+1.6],[57,-w-1.6,d+1.6],[63,entry,d+1],[65,entry,d-.5],[68,entry*.5,0],[72,entry*.5,0],[75,entry,d-.5],[77,entry,d+1],[80,entry,d+1]];
+  const path=[[5,-.83,road-2.11],[10,0,d+2],[12,0,d+2],[17,w+1.6,d+1.6],[21,w+1.6,d+1.6],[29,w+1.6,-d-1.6],[33,w+1.6,-d-1.6],[42,-w-1.6,-d-1.6],[46,-w-1.6,-d-1.6],[54,-w-1.6,d+1.6],[57,-w-1.6,d+1.6],[63,entry,d+1],[65,entry,d-.5],[68,entry*.5,0],[72,entry*.5,0],[75,entry,d-.5],[77,entry,d+1],[80,entry,d+1]];
   const k=Math.max(1,path.findIndex(a=>a[0]>=Math.min(t,80))),[t0,x0,z0]=path[k-1],[t1,x1,z1]=path[k],s=smooth((t-t0)/(t1-t0)),x=mix(x0,x1,s),z=mix(z0,z1,s),moving=x0!==x1||z0!==z1;
   boss.root.position.set(x,.016,z);boss.root.rotation.set(0,moving?Math.atan2(x1-x0,z1-z0):t>=77?0:Math.atan2(-x,-z),0);
   boss.pose(moving?'walk':t>=77?'wave':['think','tap','look'][k%3],clock);
@@ -635,7 +676,7 @@ export function createLife(api){
     residents.attach(a.root);a.root.visible=true;a.pose('idle',0);a.wait=i*.35;
    })
   }
-  if(m.visit)m.boss.root.removeFromParent();
+  if(m.visit){m.boss.root.removeFromParent();m.driver.root.removeFromParent();m.car.sedan?.scene.removeFromParent()}
   fill.visible=false;scene.remove(m.local);mode='live';
   if(m.visit&&m.back==='build')leave();else enter();
   if(m.visit){
