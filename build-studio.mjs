@@ -2,6 +2,7 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 const read = name => readFileSync(new URL(name,import.meta.url),'utf8');
 const sources={
+  './stairs.mjs':read('stairs.mjs'),
   './workshop.mjs':read('workshop.mjs'),
   './finishes.mjs':read('finishes.mjs'),
   './routes.mjs':read('routes.mjs'),

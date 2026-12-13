@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Конструктор — Сирень</title>
   <meta name="description" content="Эскиз дома из клеёного бруса на участке: стены, двери, окна, этажи, мебель и шкаф. Это рисунок витрины, не проект.">
-  <link rel="stylesheet" href="constructor.css?v=decor17a">
-<link rel="stylesheet" href="life.css?v=decor17a"><style>
+  <link rel="stylesheet" href="constructor.css?v=living18a">
+<link rel="stylesheet" href="life.css?v=living18a"><style>
 .camera button:has(kbd){position:relative}
 .camera kbd{position:absolute;right:0;bottom:0;font:700 11px/15px system-ui;background:#522853;color:white;border-radius:4px;min-width:15px;pointer-events:none}
 .flat .camera{display:flex}.flat .camera button:not(:has(kbd)){display:none}
@@ -217,7 +217,12 @@
 <div class="stage">
  <canvas id="view" aria-label="Дом и участок 16 × 12 метров"></canvas>
  <div class="scene-title"><b id="area"></b> <span>Участок 16 × 12 м</span></div>
- <div class="camera"><button type="button" data-act="light" title="День → Вечер → Ночь" aria-pressed="false">День</button><button type="button" data-act="cutaway" aria-label="Вид стен"></button><button type="button" data-act="orbit-l" aria-label="Повернуть влево · Z" aria-keyshortcuts="Z" title="Влево · Z — поворот при установке"><svg aria-hidden="true"
+ <div class="camera"><button type="button" data-act="light" title="День → Вечер → Ночь" aria-pressed="false">День</button><button type="button" data-act="cutaway" aria-label="Вид стен"></button>
+ <div id="familyLevels" role="group" aria-label="Этажи дома">
+ <button id="levelDown" aria-label="Этаж вниз" title="Этаж вниз"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v14m-6-6 6 6 6-6M4 21h16"/></svg></button>
+ <output id="levelReadout" aria-live="polite">1</output>
+ <button id="levelUp" aria-label="Этаж вверх" title="Этаж вверх"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V6m-6 6 6-6 6 6M4 3h16"/></svg></button>
+ </div><button type="button" data-act="orbit-l" aria-label="Повернуть влево · Z" aria-keyshortcuts="Z" title="Влево · Z — поворот при установке"><svg aria-hidden="true"
   class="lucide lucide-rotate-ccw"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -450,5 +455,5 @@
 <script src="vendor/three.part-5.js?v=1212a"></script>
 <script src="vendor/three.part-6.js?v=1212a"></script>
 <script src="vendor/three.part-7.js?v=1212a"></script>
-<script src="studio.js?v=decor17a"></script>
+<script src="studio.js?v=living18a"></script>
 </body></html>

@@ -93,3 +93,17 @@ body.sweep #view{cursor:crosshair}
 #kinSections{scrollbar-width:thin}
 #kinForm{grid-template-columns:minmax(0,1fr) auto}
 #kinFields input[type=text],#kinFields input[type=number]{min-width:0}
+
+#familyLevels{display:none}
+body.living:not(.movie) #familyLevels{display:flex;align-items:center;border-radius:13px;background:#f2e7f6;color:#50234d}
+#levelReadout{font:700 15px system-ui;min-width:14px;text-align:center}
+#familyLevels button{min-width:34px;padding:8px 6px}
+#familyLevels button:hover:not(:disabled){background:#ebcce2}
+#familyLevels button:disabled{opacity:.28}
+@media(max-width:510px){
+ body.living .camera{gap:1px;max-width:calc(100% - 8px)}
+ body.living .camera button{padding:7px 5px;min-width:30px}
+ body.living .camera [data-act=cutaway]{padding:4px}
+ body.living .camera #top span{display:none}
+}
+@media(max-width:355px){body.living .camera{flex-wrap:wrap;justify-content:center;width:100%}}

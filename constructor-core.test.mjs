@@ -140,3 +140,32 @@ test("Новые предметы имеют разные размеры или 
   assert.equal(sanitize(s).floors[0].furniture[0].kind,kind)
  }finally{delete CATALOG[kind]}
 });
+
+import {spiralTypes,stairPath,isStair,opening as stairOpening} from './stairs.mjs';
+test('Шесть винтовых лестниц, поворот проёма, высота ступеней и сохранение',()=>{
+ const s=blankState();
+ assert.equal(Object.keys(spiralTypes).length,6);
+ for(const [kind,spec] of Object.entries(spiralTypes)){
+  const o={kind,x:2,z:1,yaw:Math.PI/2,...spec};
+  assert.ok(isStair(o));
+  const path=stairPath(o),[l,r,f,b]=stairOpening(o);
+  assert.equal(path.length,spec.count+2);
+  assert.equal(path[0].y,0);
+  assert.ok(path[0].x>r);
+  assert.ok(o.dir===1?path.at(-1).z>b:path.at(-1).z<f);
+  assert.equal(path.at(-1).y,3);
+  for(let i=1;i<=spec.count;i++){
+   const p=path[i];
+   assert.ok(p.x>l&&p.x<r&&p.z>f&&p.z<b);
+   assert.ok(p.y>path[i-1].y&&p.y-path[i-1].y<.19);
+   assert.ok(Math.abs(Math.hypot(p.x-o.x,p.z-o.z)-o.w*.335)<1e-6)
+  }
+  s.floors[0].furniture.push(o)
+ }
+ assert.deepEqual(sanitize(JSON.stringify(s)).floors[0].furniture.map(o=>o.kind),Object.keys(spiralTypes))
+});
+test('Старые лестницы сохраняют направление подъёма и размер проёма',()=>{
+ const o={kind:'stairs',x:0,z:0,yaw:0,w:1,d:3.4};
+ assert.deepEqual(stairOpening(o),[-.5,.5,-1.7,1.7]);
+ assert.deepEqual(stairPath(o),[{x:0,y:0,z:1.7},{x:0,y:3,z:-1.7}])
+});

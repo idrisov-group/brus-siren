@@ -1,3 +1,4 @@
+import {isStair,opening as stairOpening,buildSpiral,spiralTypes} from './stairs.mjs';
 import { GLTFExporter } from "./gltf-exporter.js";
 import { createSceneDetails } from "./scene-detail.mjs";
 import { symbols } from "./icons.js";
@@ -408,6 +409,8 @@ function furnitureGroup(item, base, exporting = false) {
     cushion(stand,1.30,.75,.054,0,.925,.04,black,.016);
     addBox(stand,1.272,.709,.008,0,.931,.012,mat(0x192c46,{metalness:.24,roughness:.14,emissive:0x081526})).userData.screen=item.id;
     addBox(stand,.016,.005,.006,.57,.559,.01,mat(0xff7442,{emissive:0xff4400}));
+  } else if (Object.hasOwn(spiralTypes,item.kind)) {
+    buildSpiral(THREE,group,item,details?.timber);
   } else if (item.kind === "stairs") {
     const steps = 16;
     const tread = item.d / steps;
@@ -819,21 +822,9 @@ function addFloorSlab(parent, bounds, base, below, exporting) {
   const edge=WALL_T/2;
   const siding=archiveLayouts.find(model=>model.id===state.archive)?.siding || 0xeec49a;
   const slabMaterial=base>0 ? mat(siding,{map:details?.timber||null}) : null;
-  const stair = below?.furniture.find(item => item.kind === "stairs");
-  if (stair) {
-    const c = Math.abs(Math.cos(stair.yaw)), s = Math.abs(Math.sin(stair.yaw));
-    const halfW = (stair.w*c + stair.d*s)/2;
-    const halfD = (stair.d*c + stair.w*s)/2;
-    const left = Math.max(minX,stair.x-halfW), right = Math.min(maxX,stair.x+halfW);
-    const front = Math.max(minZ,stair.z-halfD), back = Math.min(maxZ,stair.z+halfD);
-    if (right > left && back > front) {
-      surfaces.push([minX,left,minZ,maxZ],[right,maxX,minZ,maxZ],[left,right,minZ,front],[left,right,back,maxZ]);
-    }
-  }
-  if (!surfaces.length) surfaces.push([minX,maxX,minZ,maxZ]);
-  // Cut the deck at aligned glazing, preserving the stair cut and the original footprint.
+  surfaces.push([minX,maxX,minZ,maxZ]);
   const upper=state.floors[Math.round(base/FLOOR_RISE)];
-  const bays=[];
+  const bays=(below?.furniture||[]).filter(isStair).map(stairOpening);
   for(const wall of below?.walls||[])for(const o of wall.openings){
    if(!o.windowType?.startsWith('base'))continue;
    const joint=adjoining(wall,o.t,o.windowType,upper,.01);if(!joint)continue;
@@ -1182,9 +1173,13 @@ function renderInspector() {
       });
       box.append(el("label", {}, [label, input]));
     };
+    if(Object.hasOwn(spiralTypes,item.kind)){
+      number("Диаметр, см",Math.round(item.w*100),160,300,5,cm=>{item.w=item.d=cm/100});
+    }else{
     number("Ширина, см", Math.round(item.w * 100), 20, 600, 1, (cm) => { item.w = cm / 100; });
     number("Глубина, см", Math.round(item.d * 100), 20, 600, 1, (cm) => { item.d = cm / 100; });
     number("Высота, см", Math.round(item.h * 100), 20, 320, 1, (cm) => { item.h = cm / 100; });
+    }
     if (item.kind === "wardrobe") {
       number("Полки", item.shelves, 0, 12, 1, (count) => { item.shelves = count; });
       number("Двери", item.doors, 0, 4, 1, (count) => { item.doors = count; });

@@ -1,3 +1,4 @@
+import {isStair,stairPath,opening as stairOpening} from './stairs.mjs';
 import {wardrobe,applyChoice} from './wardrobe.mjs';
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import * as T from "three";
@@ -118,13 +119,19 @@ function cut(key,rings){
  if(cuts.has(key))return cuts.get(key);
  const vertices=[],indices=[],uv=[],n=48;
  const spline=new T.CatmullRomCurve3(rings.map(([y,x,z])=>V(x,y,z)),false,'catmullrom',.34);
+ const back=rings[0].length===4?new T.CatmullRomCurve3(rings.map(([y,x,z,b])=>V(x,y,b)),false,'catmullrom',.34):null;
  const steps=3*(rings.length-1);
  for(let j=0;j<=steps;j++){
   const {x,y,z}=spline.getPoint(j/steps);
+  const rear=back?back.getPoint(j/steps).z:z;
   for(let i=0;i<n;i++){
    const angle=i*2*Math.PI/n,s=Math.sin(angle),c=Math.cos(angle);
    const fold=1+.009*Math.sin(angle*10+y*8)+.006*Math.cos(angle*6-y*14);
-   vertices.push(s*x*fold,y,c*z*fold);uv.push(.5+s*.49,y);
+   const depth=c<0?rear:z;
+   const contour=back?1+.24*s*s*c*c:1;
+   const squared=key.startsWith('shirtEdge');
+   const curve=v=>squared?Math.sign(v)*Math.pow(Math.abs(v),.57):v;
+   vertices.push(curve(s)*x*fold*contour,y,curve(c)*depth*fold*contour);uv.push(.5+s*.49,y);
    if(j){const a=j*n+i,b=j*n+(i+1)%n;indices.push(a-n,b-n,a,a,b-n,b)}
   }
  }
@@ -159,12 +166,33 @@ function dressAvatar(body,head,p,hip,shoulder,k,r,skin,legs,arms){
  const {female,coat:top='jumper',lower='jeans',hat='none',shoe='trainers',color,pants,shoes,hatColor=color}=p;
  const kid=p.years<13,heavy=['parka','coat','trench','puffer'].includes(top),dress=['dress','gown'].includes(top),formal=['tux','jacket','coat','trench','biker'].includes(top);
  const white=0xf6f0e7,black=0x292333,button=0xc8a777;
- const waist=heavy?.109:female&&!kid?.081:.094,shoulders=(female?.105:.117)+(heavy?.012:0),pelvis=female?.115:.104;
- const height=shoulder-hip,thick=heavy?1.18:1;
- const rings=[[-.07,0,0],[-.068,pelvis,.067],[.07,pelvis,.072],[.27,waist,.063],[.38,waist,.061],[.68,shoulders*.92,.079],[.84,shoulders,.075],[.99,shoulders,.057],[1.052,shoulders*.76,.047],[1.118,.04,.038],[1.12,0,0]];
- const torso=cut('torso'+[waist,shoulders,pelvis],rings);
+ // Front and back depths sampled independently from Visitor_Wool in visitor-13.glb.
+ // Cross sections run from the hip seam to the neck. Adapt the shoulder line to the arm joints.
+ const baby=p.age==='baby',senior=p.age==='old',youth=p.age==='teen';
+ const shoulders=(baby?.095:kid?.098:youth?.103:female?.105:.115)+(heavy?.009:0);
+ const pelvis=baby?.115:kid?.097:female?.111:.103;
+ const waist=heavy?.108:baby?.111:kid?.092:senior?.098:female?.085:.094;
+ const height=shoulder-hip,thick=heavy?1.16:1;
+ const belly=baby?.016:kid?.004:senior?.007:0;
+ const rings=[
+  [-.12,0,0,0],[-.11,pelvis*.83,.058,.082],[-.055,pelvis,.066,.091],
+  [.06,pelvis,.071,.084],[.19,(pelvis+waist)/2,.071+belly,.077],
+  [.32,waist,.069+belly,.076],[.45,waist*1.025,.07+belly*.6,.078],
+  [.62,shoulders*.92,.072,.081],[.74,shoulders*.95,.072,.081],
+  [.85,shoulders,.068,.078],[.95,shoulders*1.05,.06,.074],
+  [1.006,shoulders*.99,.051,.067],[1.052,shoulders*.76,.044,.057],
+  [1.105,.044,.039,.04],[1.12,0,0,0]
+ ];
+ const torso=cut('visitorFit'+[waist,shoulders,pelvis,belly],rings);
   garment(part(body,color,0,hip,0,1,height,thick,torso),top);
- part(body,skin,0,shoulder+.044,0,.073,.096,.072,tube);
+ part(body,skin,0,shoulder+.041,0,.071,.092,.074,tube);
+ // Join both articulated thighs at the seat without bridging the knees in a seated pose.
+ garment(part(body,dress||heavy?color:pants,0,hip-.018,-.012,pelvis,.051,.069,orb),lower);
+ if(!dress&&!heavy){
+  const hemWidth=Math.max(pelvis*1.07,pelvis*.48+.066);
+  const hem=cut('shirtEdge'+pelvis,[[-.033,0,0],[-.032,hemWidth,.078],[-.024,hemWidth,.081],[.006,pelvis*1.04,.08],[.036,pelvis*.95,.071]]);
+  garment(part(body,color,0,hip,-.004,1,1,1,hem),top)
+ }
  const collar=top==='turtle'||heavy?.052:.016;
  part(body,top==='sailor'?white:color,0,shoulder+.028,0,.094,collar,.09,tube);
  const band=(y,rx,rz,h,c)=>part(body,c,0,y,0,rx*2,h,rz*2,tube);
@@ -198,8 +226,8 @@ function dressAvatar(body,head,p,hip,shoulder,k,r,skin,legs,arms){
   band(hip+.047,.111,.077,.016,top==='gown'?button:top==='robe'?color:black)
  }
  for(const sign of [-1,1]){
-  const x=sign*.054,leg=group(body,x,hip,0),shin=group(leg,0,k-hip,0);
-  const arm=group(body,sign*shoulders,shoulder-.012),fore=group(arm,0,-.155,0);
+  const x=sign*pelvis*.48,leg=group(body,x,hip,0),shin=group(leg,0,k-hip,0);
+  const arm=group(body,sign*shoulders*.94,shoulder-.013),fore=group(arm,0,-.155,0);
   arms.push([arm,fore]);legs.push([leg,shin]);
   const short=lower==='shorts',loose=['sleep','cargo','formal'].includes(lower),tight=lower==='leggings';
   const width=loose?1.12:tight?.91:1;
@@ -208,7 +236,9 @@ function dressAvatar(body,head,p,hip,shoulder,k,r,skin,legs,arms){
   const fabric=short?skin:pants;
   ball(leg,fabric,0,k-hip,0,.041,.042,.044);
   if(short)part(leg,skin,0,(k-hip)*.91,0,.082,.06,.088,tube);
-  if(!short)garment(part(shin,fabric,0,0,0,width,k,width,cut('calf'+loose,[[-.88,0,0],[-.875,loose?.041:.031,.037],[-.63,loose?.04:.033,.039],[-.29,.044,.051],[-.1,.039,.042],[.015,.04,.043],[.02,0,0]])),lower);
+  const legWidth=short?.84:width;
+  const calfMesh=part(shin,fabric,0,0,0,legWidth,k,legWidth,cut('calf'+loose,[[-.88,0,0],[-.875,loose?.041:.031,.037],[-.63,loose?.04:.033,.039],[-.29,.044,.051],[-.1,.039,.042],[.015,.04,.043],[.02,0,0]]));
+  if(!short)garment(calfMesh,lower);
   if(lower==='joggers')part(shin,pants,0,-k*.81,0,.071,.033,.077,tube);
   if(top==='track')part(leg,white,sign*.046,-.1,.026,.008,.18,.009);
   const boot=shoe==='high'?.175:shoe==='boots'?.087:.048;
@@ -219,9 +249,13 @@ function dressAvatar(body,head,p,hip,shoulder,k,r,skin,legs,arms){
   if(shoe==='heels')part(shin,black,0,-k+.02,-.032,.023,.04,.023,tube);
   const shortSleeve=['tee','sailor','dress','gown'].includes(top),sleeveTone=shortSleeve?skin:color;
   garment(part(arm,color,0,0,0,thick,shortSleeve?.093:.155,thick,cut('upperArm',[[-1.06,0,0],[-1.04,.034,.037],[-.48,.039,.048],[0,.041,.052],[.14,.031,.041],[.2,.008,.014],[.21,0,0]])),top);
-  if(shortSleeve)part(arm,skin,0,-.127,0,.06,.075,.066,tube);
+  // A rounded sleeve cap keeps the shoulder connected as the upper arm turns.
+  garment(ball(arm,color,0,-.004,-.005,.036*thick,.038,.05*thick),top);
+  if(shortSleeve)part(arm,skin,0,-.085,0,1,.082,1,cut('bareBicep',[[-1,0,0],[-.91,.028,.031],[-.69,.03,.032],[-.38,.034,.04],[.04,.033,.038],[.1,0,0]]));
   ball(fore,sleeveTone,0,0,0,.032*thick,.034,.035*thick);
-  if(!shortSleeve)garment(part(fore,sleeveTone,0,0,0,thick,.128,thick,cut('foreArm',[[-1,0,0],[-.99,.022,.024],[-.65,.026,.032],[-.21,.033,.037],[0,.032,.033],[.02,0,0]])),top);
+  const armWidth=shortSleeve?.84:thick;
+  const foreMesh=part(fore,sleeveTone,0,0,0,armWidth,.128,armWidth,cut('foreArm',[[-1,0,0],[-.99,.022,.024],[-.65,.026,.032],[-.21,.033,.037],[0,.032,.033],[.02,0,0]]));
+  if(!shortSleeve)garment(foreMesh,top);
   if(!shortSleeve)part(fore,top==='track'||top==='pj'||formal?white:color,0,-.118,0,.053*thick,.019,.058*thick,tube);
   ball(fore,skin,0,-.142,0,.018,.031,.025);
   for(let j=0;j<4;j++)ball(fore,skin,0,-.168,.011*j-.017,.009,.019-Math.abs(j-1)*.002,.006);
@@ -277,17 +311,21 @@ function person(parent,p){
   const phase=t*10%12,i=Math.floor(phase),s=mix(stride[i],stride[(i+1)%12],phase-i),walk=action==='walk'||action==='bag'||action==='carryWalk',sit=['sit','bath','wc','tvSit'].includes(action),read=action==='read';
   bag.visible=action==='bag'&&age!=='baby';book.visible=read;phone.visible=action==='self';
   body.position.y=walk?-.054*s*s:sit?.45/root.scale.y-hip:.004*Math.sin(3*t);
-  body.rotation.y=walk?.092*s:0;
+  body.rotation.y=walk?.075*s:.014*Math.sin(1.65*t);
+  body.scale.z=Number(p.build||1)*(1+.005*Math.sin(2.1*t));
   body.rotation.z=walk?.021*s:action==='think'?.035:0;
   head.rotation.y=action==='look'?.76*Math.sin(t*2):.08*Math.sin(t*2);
   head.rotation.x=read?.43:action==='think'?-.18:.02;
   legs.forEach(([a,b],j)=>{
    const v=j?-s:s,[u,f]=arms[j];
+   const side=j?1:-1;
+   a.rotation.z=side*(sit?.035:walk?.018:.053);
+   a.rotation.y=side*(walk?.035:.095);
    a.rotation.x=sit?-1.53:walk?v*.44:action==='tap'&&j?.1*Math.sin(t*12):0;
    b.rotation.x=sit?1.53:walk?.62*Math.max(0,(j?1:-1)*Math.cos(phase*Math.PI/6)):0;
-   u.rotation.z=(j?1:-1)*(p.coat==='puffer'?.19:.105);
+   u.rotation.z=side*(p.coat==='puffer'?.19:.115)+.013*Math.sin(2*t+j);
    u.rotation.x=walk?-v*.42:read?-.81:sit?-.48:-.04;
-   f.rotation.x=read?-1.05:-.14;
+   f.rotation.x=read?-1.05:walk?-.22:-.18;
    if(action==='bag'&&j)u.rotation.x=f.rotation.x=0;
    if(action==='think'&&!j){u.rotation.x=-.77;f.rotation.x=-1.94+.12*Math.sin(9*t);f.rotation.z=.59}else f.rotation.z=0;
    if(action==='self'&&!j){u.rotation.x=-2.08;u.rotation.z=-.48}
@@ -482,7 +520,7 @@ function obstacles(level){
   span(1)
  }
  for(let o of level.furniture){
-  if(o.h<.15||['stairs','terrace'].includes(o.kind))continue;
+  if(o.h<.15||isStair(o)||o.kind==='terrace')continue;
   const c=Math.abs(Math.cos(o.yaw)),s=Math.abs(Math.sin(o.yaw)),x=(o.w*c+o.d*s)/2,z=(o.w*s+o.d*c)/2;
   add([o.x-x,o.z-z,o.x+x,o.z+z])
  }
@@ -668,9 +706,13 @@ export function createLife(api){
  document.addEventListener('click',e=>{if(!e.target.closest('#eraseCmd,#view'))clearBox()},true);
 
  function sync(){
-  clearBox();screens=[];hinges=[];jobs=[];lights.clear();maps=api.state.floors.map(level=>{
+  clearBox();screens=[];hinges=[];jobs=[];lights.clear();maps=api.state.floors.map((level,index)=>{
    const map=obstacles(level),hole=api.galleryVoid(level);
    if(hole)map.obstacles.push({bounds:hole,bottom:0,top:3});
+   for(const stair of api.state.floors[index-1]?.furniture||[])if(isStair(stair)&&stair.kind!=='stairs'){
+    const [l,r,f,b]=stairOpening(stair);
+    map.obstacles.push({bounds:[l,f,r,b],bottom:0,top:3})
+   }
    return map
   });
   world.traverse(m=>{
@@ -691,7 +733,7 @@ export function createLife(api){
    }
    for(let w of f.walls)for(let o of w.openings)jobs.push({o,x:mix(w.x1,w.x2,o.t),z:mix(w.z1,w.z2,o.t),i,action:'door',name:o.kind==='door'?'Дверь':'Окно'});
    for(let o of f.furniture){
-    if(['stairs','terrace'].includes(o.kind))continue;
+    if(isStair(o)||o.kind==='terrace')continue;
     const name=CATALOG[o.kind]?.name||o.kind,key=name+' '+o.kind,category=library.category(o.kind);
     const action=/телевиз|tv\b|television/i.test(key)?'tv':/унитаз|toilet/i.test(key)?'wc':/ванна|bath|душ/i.test(key)?'bath':/книж|шкаф|book|полк/i.test(key)?'read':/диван|стул|кресл|sofa|chair/i.test(key)||['Диваны','Стулья'].includes(category)?'sit':['Техника','Кухня','Ванная','Свет'].includes(category)?'use':'look';
     jobs.push({i,o,x:o.x,z:o.z,name,action})
@@ -713,11 +755,16 @@ export function createLife(api){
    pos=points.at(-1)||pos;return true
   }
   while(level!==j.i){
-   const up=level<j.i,stair=api.state.floors[up?level:level-1].furniture.find(o=>o.kind==='stairs');
-   if(!stair)return false;
-   const d=stair.d*(up?.5:-.5),dx=Math.sin(stair.yaw)*d,dz=Math.cos(stair.yaw)*d;
-   if(!leg({x:stair.x+dx,z:stair.z+dz}))return false;
-   level+=up?1:-1;pos=V(stair.x-dx,level*3+.065,stair.z-dz);points.push(pos)
+   const up=level<j.i,lower=up?level:level-1;
+   const paths=api.state.floors[lower].furniture.filter(isStair).map(stair=>{
+    const path=stairPath(stair);
+    return up?path:path.reverse()
+   });
+   const distance=path=>Math.hypot(path[0].x-pos.x,path[0].z-pos.z);
+   const path=paths.sort((a,b)=>distance(a)-distance(b)).find(path=>leg(path[0]));
+   if(!path)return false;
+   for(const p of path.slice(1))points.push(V(p.x,lower*3+.065+p.y,p.z));
+   level+=up?1:-1;pos=points.at(-1)
   }
   const seat=['sit','wc','bath','tvSit'].includes(j.action);
   if(!leg(j,seat))return false;
@@ -726,7 +773,10 @@ export function createLife(api){
  function move(a,dt,speed=1.34){
   const p=a.root.position,q=a.route[0];if(!q)return false;
   let d=p.distanceTo(q);
-  if(d>.01)a.root.rotation.y=Math.atan2(q.x-p.x,q.z-p.z);
+  if(d>.01){
+   const delta=Math.atan2(q.x-p.x,q.z-p.z)-a.root.rotation.y;
+   a.root.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-15*dt))
+  }
   p.lerp(q,Math.min(1,dt*speed/(d||.001)));
   if(d<=dt*speed)a.route.shift();
   a.act='walk';return true
@@ -765,7 +815,7 @@ export function createLife(api){
    for(let [kind,n] of [['door','двери'],['window','окна']])for(let open of [true,false]){
     btn((open?'Открыть ':'Закрыть ')+'все '+n,()=>{for(let j of jobs)if(j.o.kind===kind)openings.set(j.o.id,open);status((kind==='door'?'Двери':'Окна')+(open?' открыты':' закрыты'))})
    }
-   api.state.floors.forEach((f,i)=>{if(f.walls.length)btn('Этаж '+(i+1),()=>{api.state.floorIndex=i;api.changeView(1,false);overhead()})})
+   api.state.floors.forEach((f,i)=>{if(f.walls.length)btn('Этаж '+(i+1),()=>goLevel(i))})
   }
   btn('✕',()=>{})
  }
@@ -777,7 +827,32 @@ export function createLife(api){
   const hit=api.firstHit(e),j=jobs.find(j=>j.o.id===hit?.pick.id);
   if(j)commands(j);else orders.hidden=true
  });
+ function floorList(){
+  const list=api.state.floors.flatMap((f,i)=>f.walls.length?[i]:[]);
+  return list.length?list:[0]
+ }
+ function updateLevel(){
+  const i=api.state.floorIndex,levels=floorList();
+  $('levelDown').disabled=!levels.some(n=>n<i);
+  $('levelUp').disabled=!levels.some(n=>n>i);
+  $('levelReadout').textContent=i+1;
+  $('levelReadout').setAttribute('aria-label','Этаж '+(i+1))
+ }
+ function goLevel(i){
+  if(mode!=='live'||i===undefined||!floorList().includes(i))return;
+  const delta=3*(i-api.state.floorIndex);
+  orders.hidden=true;api.state.floorIndex=i;
+  camera.position.y+=delta;controls.target.y+=delta;controls.update();
+  api.changeView(api.view===3?1:api.view,false);
+  updateLevel();status('Этаж '+(i+1))
+ }
+ $('levelDown').onclick=()=>goLevel(floorList().filter(i=>i<api.state.floorIndex).at(-1));
+ $('levelUp').onclick=()=>goLevel(floorList().find(i=>i>api.state.floorIndex));
  function bar(){
+  if(mode==='live'){
+   if(!floorList().includes(api.state.floorIndex))api.state.floorIndex=floorList()[0];
+   updateLevel()
+  }
   const active=mode!=='build';document.body.classList.toggle('living',active);document.body.classList.toggle('movie',!!movie);
   $('skip').hidden=!movie;$('houseCmd').hidden=mode!=='live';$('editKin').hidden=!family.length||active;
   $('moveIn').setAttribute('aria-label',active?'Вернуться к стройке':family.length?'Вернуться к семье':'Заселить вашу семью');
