@@ -107,3 +107,36 @@ test('Гардероб содержит совместимые комплект�
   assert.equal(p.years,11);assert.equal(base.coat,'tee')
  }
 });
+
+import {workshop,construct} from './workshop.mjs';
+import {CATALOG,copyContour} from './constructor-core.mjs';
+test("Обои на двух сторонах стены переживают сохранение и копирование",()=>{
+ const s=blankState();
+ s.floors[0].walls.push({x1:0,z1:0,x2:4,z2:0,front:'19:aabbcc',back:'0:ffffff'});
+ const w=sanitize(JSON.stringify(s)).floors[0].walls[0];
+ assert.equal(w.front,'19:aabbcc');
+ assert.equal(copyContour([w],s)[0].back,'0:ffffff');
+ s.floors[0].walls[0].front='20:000000';
+ assert.equal(sanitize(s).floors[0].walls[0].front,undefined)
+});
+test("Новые предметы имеют разные размеры или геометрию и сохраняют идентификатор",()=>{
+ const entries={},seen=new Set();
+ workshop(entries);
+ assert.equal(Object.keys(entries).length,4320);
+ for(const [kind,spec] of Object.entries(entries)){
+  const parts=[];
+  function box(parent,w,h,d,x,y,z){
+   assert.ok([w,h,d].every(n=>n>0)&&[x,y,z].every(Number.isFinite));
+   const rotation={};parts.push([w,h,d,x,y,z,rotation]);return {rotation}
+  }
+  construct(spec,{scale:{set(){}}},spec,{addBox:box,cushion:box,mat:()=>({})});
+  const shape=JSON.stringify(parts);
+  assert.ok(!seen.has(shape),kind);seen.add(shape)
+ }
+ const kind=Object.keys(entries).at(-1);
+ CATALOG[kind]=entries[kind];
+ try{
+  const s=blankState();s.floors[0].furniture.push({kind,...entries[kind]});
+  assert.equal(sanitize(s).floors[0].furniture[0].kind,kind)
+ }finally{delete CATALOG[kind]}
+});

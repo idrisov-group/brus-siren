@@ -15,7 +15,10 @@ import { retainModels, attachLibraryModel, mountInteriorLibraries, registerInter
 
 import { archiveLayouts, makeArchiveLayout } from "./archive-layouts.mjs";
 
+import { workshop, construct } from './workshop.mjs';
+import { palette as finishPalette, surface } from './finishes.mjs';
 registerInteriorCatalog(CATALOG);
+workshop(CATALOG);
 
 const models = {fog:"Туман",peony:"Пион",ink:"Чернила"};
 const model = new URLSearchParams(location.search).get("model");
@@ -187,6 +190,40 @@ const ndc = new THREE.Vector2();
 if(flat){view=2;showExterior=false;tool="wall"}
 const wallMeshes = [];
 let pickRoot = new THREE.Group();
+let paintCode=null, paintGhost=null;
+const finishes=finishPalette(code=>{
+ paintCode=code;
+ setTool("paint");
+});
+function resetPaint(){
+ if(!paintGhost)return;
+ for(const [part,original] of paintGhost.parts)part.material=original;
+ paintGhost.mat.dispose();paintGhost=null;
+}
+function showPaint(hit){
+ if(!hit?.side){resetPaint();return}
+ const {side,pick:{id}}=hit;
+ if(paintGhost?.id===id && paintGhost.side===side)return;
+ resetPaint();
+ const coating=paintCode?surface(paintCode):mat(archiveLayouts.find(a=>a.id===state.archive)?.siding||0xeec49a,{map:details?.timber||null});
+ coating.emissive.copy(coating.color).multiplyScalar(.11);
+ paintGhost={id,side,mat:coating,parts:[]};
+ for(const part of wallMeshes){
+  if(!part.userData.cutaway||part.userData.pick?.id!==id||part.parent.parent.userData.level!==state.floorIndex)continue;
+  paintGhost.parts.push([part,part.material]);
+  const faces=Array.isArray(part.material)?part.material.slice():Array(6).fill(part.material);
+  faces[side==='front'?4:5]=coating;part.material=faces;
+ }
+}
+function paintWall(hit){
+ const wall=hit?.side&&floor().walls.find(w=>w.id===hit.pick.id);
+ if(!wall){setStatus("Нажмите на лицевую сторону стены в открытой комнате.");return}
+ if((wall[hit.side]||null)===paintCode)return;
+ remember();
+ if(paintCode)wall[hit.side]=paintCode;
+ else delete wall[hit.side];
+ publish();setStatus(paintCode?"Отделка нанесена · выберите следующую стену":"Отделка снята");
+}
 
 function readSave() {
   try { return sanitize(localStorage.getItem(SAVE_KEY)); } catch { return null; }
@@ -232,6 +269,7 @@ function refreshChrome() {
   document.querySelector("[data-act='redo']").disabled = !redo.length;
   document.querySelector("[data-act='floor-down']").disabled = !state.floorIndex;
   document.querySelector("[data-act='floor-up']").disabled = state.floorIndex === 2;
+  finishes.chip.hidden=tool!=="paint";
   paneList.hidden=tool!=="window";
   document.querySelector(".panel").classList.toggle("show-items",tool === "furniture");
   const toggle=document.querySelector("[data-act='cutaway']");
@@ -330,7 +368,9 @@ function furnitureGroup(item, base, exporting = false) {
   group.rotation.y = item.yaw;
   group.userData.itemId = item.id;
   const librarySpec = CATALOG[item.kind];
-  if (librarySpec && librarySpec.pack) {
+  if (librarySpec?.series || librarySpec?.pack) {
+    if(librarySpec.series)construct(librarySpec,group,item,{addBox,cushion,mat,timber:details?.timber});
+    else
     attachLibraryModel(group, item, librarySpec, THREE, rebuild, setStatus);
     if (exporting) return group;
     const mark = new THREE.Mesh(new THREE.BoxGeometry(item.w * 0.35, 0.03, 0.03), mat(0xe23e8c));
@@ -505,10 +545,16 @@ function wallGroup(wall, base, exporting = false) {
     const mesh = addBox(group, b - a, y1 - y0, WALL_T, (a + b) / 2, base + (y0 + y1) / 2, 0, wood.clone());
     if(y0===0) addBox(group,b-a,.14,WALL_T+.026,(a+b)/2,base+.128,0,mat(base?style?.siding||0xd6b294:0x554e48)).userData.trim=true;
     mesh.userData.cutaway = true;
+    if(wall.front||wall.back){
+      const faces=Array(6).fill(mesh.material);
+      if(wall.front)faces[4]=surface(wall.front);
+      if(wall.back)faces[5]=surface(wall.back);
+      mesh.material=faces;
+    }
 
     const uv = mesh.geometry.attributes.uv;
     for (let i=0;i<uv.count;i++) {
-      uv.setXY(i, uv.getX(i) * (b-a)/2.5, (y0 + uv.getY(i)*(y1-y0))/2.1);
+      uv.setXY(i, ((i>=16&&i<20?a:i>=20?-b:0)+uv.getX(i)*(b-a))/2.5, (y0 + uv.getY(i)*(y1-y0))/2.1);
     }
   }
   for (const hole of holes) {
@@ -847,6 +893,7 @@ function addFloorSlab(parent, bounds, base, below, exporting) {
 }
 
 function rebuild() {
+  resetPaint();
   const shown=draft;
   if(shown)clearGhost();
   retainModels(state.floors.flatMap(level=>level.furniture),CATALOG);
@@ -1272,6 +1319,7 @@ function hoverAt(e){
   cursor=e;
   const p=groundAt(e);
   if(!p||life.active||e.shiftKey){hidePreview();return}
+  if(tool==='paint'){showPaint(firstHit(e));return}
   if(tool==='wall'){
     const a=pointer?.anchor||chain||snapWallEnd(p,floor().walls,null).point;
     const angle=wallAngle??0;
@@ -1304,6 +1352,7 @@ function turnDraft(dir){
 }
 
 function hidePreview() {
+  resetPaint();
   clearGhost();cursor=null;
   flatPreview=null;
   preview.visible = false;
@@ -1352,7 +1401,8 @@ function firstHit(event) {
     if (!object) continue;
     // In outline view demolition only targets furniture, even over a baseboard.
     if((tool==="delete"||sweeping) && view===0 && object.userData.pick.type!=="furniture")continue;
-    return { pick: object.userData.pick, point: hit.point };
+    const side=hit.object.userData.cutaway&&Math.abs(hit.face?.normal.z)>.99?(hit.face.normal.z>0?"front":"back"):null;
+    return { pick: object.userData.pick, point: hit.point, side };
   }
   return null;
 }
@@ -1528,6 +1578,10 @@ function setTool(next) {
   chain = null;
   hidePreview();
   refreshChrome();
+  if(next==="paint"){
+    setStatus(view===0||view===3?"Откройте комнату кнопкой среза стен · наведите и нажмите на стену":"Наведите на стену для примерки · клик — нанести · Esc — выход");
+    return;
+  }
   const names = { wall: "Стена", door: "Дверь", window: "Окно", furniture: "Мебель", measure: "Рулетка", delete: "Снос", camera: "Камера" };
   setStatus(next==="furniture"||next==="wall"?names[next]+" · Z / X — поворот · Esc — отмена":names[next]+".");
 }
@@ -1611,6 +1665,10 @@ function onPointerUp(event) {
   pointer = null;
   if(tool==="delete"&&snapshot.moved)return life.box(snapshot,event,true);
   hidePreview();
+  if(tool==="paint"){
+    if(!snapshot.moved)paintWall(snapshot.hit);
+    return;
+  }
   const ground = groundAt(event) || snapshot.ground;
   if (tool === "wall" && ground) {
     if (snapshot.moved && snapshot.anchor) {
@@ -1709,7 +1767,7 @@ function bootCatalog() {
 }
 
 document.querySelectorAll("[data-tool]").forEach((button) => {
-  button.addEventListener("click", () => button.dataset.tool==="furniture" && tool==="furniture" ? library.open() : setTool(button.dataset.tool));
+  button.addEventListener("click", () => button.dataset.tool==="paint"?finishes.open():button.dataset.tool==="furniture" && tool==="furniture" ? library.open() : setTool(button.dataset.tool));
 });
 
 document.body.addEventListener("click", (event) => {
@@ -1817,7 +1875,7 @@ window.addEventListener("keydown", (event) => {
   if (event.code === "Escape") {
     if(itemDrag?.node)itemDrag.node.visible=true;
     pointer=itemDrag=turn=wallAngle=null;
-    if(tool==="furniture"||tool==="wall"||tool==="window"||tool==="door")setTool(flat?"measure":"camera");
+    if(tool==="paint"||tool==="furniture"||tool==="wall"||tool==="window"||tool==="door")setTool(flat?"measure":"camera");
     chain = null;
     hidePreview();
     setStatus("Построение остановлено.");

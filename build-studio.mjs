@@ -2,6 +2,8 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 const read = name => readFileSync(new URL(name,import.meta.url),'utf8');
 const sources={
+  './workshop.mjs':read('workshop.mjs'),
+  './finishes.mjs':read('finishes.mjs'),
   './routes.mjs':read('routes.mjs'),
   '../utils/BufferGeometryUtils.js':read('vendor/utils/BufferGeometryUtils.js'),
   'three/addons/loaders/GLTFLoader.js':read('vendor/loaders/GLTFLoader.js'),

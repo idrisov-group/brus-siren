@@ -548,6 +548,7 @@ export function sampleState() {
 export function copyContour(walls, state) {
   return walls.map((wall) => ({
     id: takeId(state),
+    ...wallCoats(wall),
     x1: wall.x1,
     z1: wall.z1,
     x2: wall.x2,
@@ -568,6 +569,13 @@ function num(value, min, max, fallback) {
   return Math.max(min, Math.min(max, n));
 }
 
+function wallCoats(wall){
+ const result={};
+ for(const field of ['front','back']){
+  if(typeof wall[field]==='string' && /^(?:[0-9]|1[0-9]):[a-f0-9]{6}$/i.test(wall[field]))result[field]=wall[field];
+ }
+ return result
+}
 export function sanitize(raw) {
   let data = raw;
   if (typeof raw === "string") {
@@ -594,6 +602,7 @@ export function sanitize(raw) {
     const furniture = Array.isArray(floor.furniture) ? floor.furniture.slice(0, 180) : [];
     return {
       walls: walls.map((wall) => ({
+        ...wallCoats(wall),
         id: String(wall.id || takeId(state)),
         x1: num(wall.x1, -HALF_W, HALF_W, 0),
         z1: num(wall.z1, -HALF_D, HALF_D, 0),

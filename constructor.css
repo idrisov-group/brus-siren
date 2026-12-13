@@ -202,3 +202,23 @@ dialog.lib-sheet:not([open]){display:none}
  .lib-sheet .lib-filters select{font-size:13px;max-width:40%}
  .lib-sheet .lib-results{min-height:0}
 }
+
+/* Wall finish chooser */
+.flat [data-tool=paint],body.living #finishChip,#finishChip[hidden]{display:none}
+#finishChip{position:absolute;left:12px;top:74px;z-index:4;box-shadow:0 4px 16px #28153226;padding:10px 14px}
+#finishChip:before{content:"";width:18px;height:18px;background:var(--tone);border:1px solid #34112b33;border-radius:50%}
+.finishes{border:0;border-radius:24px;padding:18px;background:#fcf8f5;color:#45243f;width:min(800px,96vw);height:min(690px,94dvh);max-height:96dvh;max-width:98vw;margin:auto}
+.finishes[open]{display:flex;flex-direction:column;gap:13px}
+.finishes::backdrop{background:#21152da8;backdrop-filter:blur(4px)}
+.finishes :is(header,footer){display:flex;align-items:center;justify-content:space-between;gap:6px;background:none;color:inherit;padding:0}
+.finishes h2{font-size:22px;margin:0}
+.finishes button{padding:9px;color:inherit}
+.finishes footer button:last-child{background:#a82164;color:white}
+.swatches{display:flex;gap:8px;padding:5px;flex-wrap:wrap}
+.swatches :is(button,input){border-radius:50%;padding:0;width:32px;height:32px;border:1px solid #4824421f;cursor:pointer}
+.swatches button[aria-pressed=true]{outline:2px solid #962264;outline-offset:2px}
+.patterns{display:grid;grid-template-columns:repeat(auto-fit,minmax(122px,1fr));gap:9px;overflow:auto;min-height:0;align-content:start}
+.patterns button{display:grid;grid-template-columns:minmax(0,1fr);justify-items:stretch;justify-content:stretch;gap:6px;padding:5px 5px 8px;font-size:13px}
+.patterns span{display:block;width:100%;height:85px;border-radius:10px;background-size:150px;background-blend-mode:multiply}
+.patterns button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #ab2464}
+@media(max-width:600px){.finishes{padding:12px;gap:7px}.patterns{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.patterns button{font-size:11px}.swatches{gap:6px}.swatches :is(button,input){width:27px;height:27px}.finishes footer button{font-size:12px}}
