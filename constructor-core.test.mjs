@@ -52,3 +52,32 @@ test('Персонаж проходит через дверь и не прохо
  assert.equal(go([wall(-5,5)]),undefined);
  assert.ok(go([wall(-5,-.45),wall(.45,5)]));
 });
+
+import { archiveLayouts, makeArchiveLayout } from './archive-layouts.mjs';
+import { glazing, openingAt, WALL_H } from './constructor-core.mjs';
+test('Типы окон сохраняются и вписываются в стену',()=>{
+ for(const [type,[,width,bottom,top,l,r]] of Object.entries(glazing)){
+  const state=blankState(),wall={id:'wall',x1:-3,x2:3,z1:0,z2:0,openings:[]};
+  state.floors[0].walls.push(wall);
+  const pane=openingAt(wall,'window',{x:0,z:0},type);
+  wall.openings.push({...pane,id:'pane'});
+  assert.ok(top<=WALL_H&&bottom<top-Math.max(l,r));
+  assert.equal(pane.width,width);
+  assert.deepEqual(sanitize(state).floors[0].walls[0].openings,wall.openings)
+ }
+});
+test('Фасадные проёмы в каждом из 14 проектов',()=>{
+ const counts=[3,3,1,5,5,4,6,5,3,4,4,3,1,3];
+ assert.equal(archiveLayouts.length,counts.length);
+ archiveLayouts.forEach(({id},i)=>{
+  const state=makeArchiveLayout(id);
+  assert.equal(state.floors[0].walls[0].openings.length,counts[i],id);
+  for(const f of state.floors)for(const wall of f.walls){
+   const len=Math.hypot(wall.x2-wall.x1,wall.z2-wall.z1);
+   let end=0;
+   for(const o of wall.openings.slice().sort((a,b)=>a.t-b.t)){
+    assert.ok(o.t*len-o.width/2>=end-.00001,id);end=o.t*len+o.width/2;assert.ok(end<=len,id)
+   }
+  }
+ })
+});

@@ -224,11 +224,30 @@ export function wallConflict(wall, walls) {
   return "";
 }
 
-export function openingAt(wall, kind, point) {
+// label, width, sill, top, left and right drops, lights, crossbar, finish
+export const glazing = {
+ classic:['Две створки',1.2,.9,2,0,0,2,0],
+ tall:['Высокое с перемычкой',1.24,.48,2.23,0,0,2,.65],
+ trim:['Тёмный наличник',1.04,.44,2.26,0,0,2,.65,'trim'],
+ slim:['Узкое',.78,.57,2.16,0,0,1,0],
+ triple:['Три створки',2.08,.5,2.22,0,0,3,0],
+ rise:['Мансардное ↗',1.24,.62,2.4,.93,0,2,0],
+ fall:['Мансардное ↘',1.24,.62,2.4,0,.93,2,0],
+ loftL:['Панорама ↗',1.23,.12,2.64,.61,0,1,1.87,'dark'],
+ loftR:['Панорама ↘',1.23,.12,2.64,0,.61,1,1.87,'dark'],
+ edgeL:['Край панорамы ↗',1.05,.12,2.05,.35,0,1,1.45,'dark'],
+ edgeR:['Край панорамы ↘',1.05,.12,2.05,0,.35,1,1.45,'dark'],
+ hallL:['Гостиная ↗',2.26,.16,2.63,.58,0,2,1.8],
+ hallR:['Гостиная ↘',2.26,.16,2.63,0,.58,2,1.8],
+ shed:['Графит под скатом',1.25,.52,2.61,0,.39,2,1.13,'dark'],
+ graphite:['Графит',1.18,.71,2.08,0,0,2,0,'dark']
+};
+export function windowSpec(key){return Object.hasOwn(glazing,key)?glazing[key]:glazing.classic}
+export function openingAt(wall, kind, point,windowType='classic') {
   const dx = wall.x2 - wall.x1;
   const dz = wall.z2 - wall.z1;
   const len = Math.hypot(dx, dz);
-  const width = kind === "door" ? DOOR_W : WIN_W;
+  const width = kind === "door" ? DOOR_W : windowSpec(windowType)[1];
   const margin = 0.12;
   if (len < width + margin * 2) return null;
   const projected = projectPoint(point.x, point.z, wall);
@@ -241,7 +260,7 @@ export function openingAt(wall, kind, point) {
     const other = opening.t * len;
     if (Math.abs(other - center) < (opening.width + width) / 2 - 0.02) return null;
   }
-  return { kind, t: center / len, width };
+  return { kind, t: center / len, width,...(kind==="window"?{windowType}:{}) };
 }
 
 export function snapFurniture(item, walls) {
@@ -559,7 +578,8 @@ export function sanitize(raw) {
           id: String(opening.id || takeId(state)),
           kind: opening.kind === "window" ? "window" : "door",
           t: num(opening.t, 0.05, 0.95, 0.5),
-          width: opening.kind === "window" ? WIN_W : DOOR_W,
+          width: opening.kind === "window" ? windowSpec(opening.windowType)[1] : DOOR_W,
+          ...(opening.kind==="window"?{windowType:Object.hasOwn(glazing,opening.windowType)?opening.windowType:"classic"}:{}),
         })),
       })).filter((wall) => Math.hypot(wall.x2 - wall.x1, wall.z2 - wall.z1) >= MIN_WALL),
       furniture: furniture.map((item) => ({

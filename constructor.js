@@ -6,7 +6,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
   CATALOG, DOOR_H, FLOOR_RISE, HALF_D, HALF_W, LOT_D, LOT_W,
   WALL_H, WALL_T, WIN_SILL, WIN_TOP,
-  blankState, copyContour, findRooms, localToWorld, openingAt, roomKey,
+  glazing, windowSpec, blankState, copyContour, findRooms, localToWorld, openingAt, roomKey,
   runSelfCheck, presetState, sanitize, snapFurniture, snapWallEnd, wallConflict,
   wardrobeCut, yawForLocalXAlong,
 } from "./constructor-core.mjs";
@@ -39,6 +39,10 @@ const saved = readSave();
 let state = saved || directLayout || presetState(key);
 let undo = [];
 let redo = [];
+const paneList=document.createElement("select");
+paneList.id="paneList";paneList.setAttribute("aria-label","Форма окна");
+for(const [key,[label,w]] of Object.entries(glazing))paneList.add(new Option(label+' · '+w+' м',key));
+document.querySelector(".stage").append(paneList);
 let tool = "wall";
 let armed = "wardrobe";
 let selected = null;
@@ -228,6 +232,7 @@ function refreshChrome() {
   document.querySelector("[data-act='redo']").disabled = !redo.length;
   document.querySelector("[data-act='floor-down']").disabled = !state.floorIndex;
   document.querySelector("[data-act='floor-up']").disabled = state.floorIndex === 2;
+  paneList.hidden=tool!=="window";
   document.querySelector(".panel").classList.toggle("show-items",tool === "furniture");
   const toggle=document.querySelector("[data-act='cutaway']");
   toggle.title=views[view][0]+" → "+views[(view+1)%4][0];
@@ -477,8 +482,8 @@ function wallGroup(wall, base, exporting = false) {
     const center = opening.t * len;
     const a = center - opening.width / 2;
     const b = center + opening.width / 2;
-    const sill = opening.kind === "door" ? 0 : WIN_SILL;
-    const top = opening.kind === "door" ? DOOR_H : WIN_TOP;
+    const sill = opening.kind === "door" ? 0 : windowSpec(opening.windowType)[2];
+    const top = opening.kind === "door" ? DOOR_H : windowSpec(opening.windowType)[3];
     if (a - cursor > 0.02) spans.push([cursor, a, 0, WALL_H]);
     if (sill > 0.02) spans.push([a, b, 0, sill]);
     if (WALL_H - top > 0.02) spans.push([a, b, top, WALL_H]);
@@ -511,17 +516,33 @@ function wallGroup(wall, base, exporting = false) {
       const width = hole.opening.width;
       const height = hole.top - hole.sill;
       const bottom = base + hole.sill;
-      const middle = bottom + height/2;
-      const frame = mat(0xf4e9dc,{roughness:.68});
-      const glass = mat(0xa1bdcb,{emissive:lightMode==="night"?0xffb45a:0,emissiveIntensity:1.8,transparent:true,opacity:lightMode==="night"?.76:.31,roughness:.12,depthWrite:false});
-      addBox(hinge,width-.07,height-.07,.018,width/2,middle,0,glass).castShadow = false;
-      for (const x of [.03,width/2,width-.03]) {
-        addBox(hinge,.045,height,.12,x,middle,0,frame);
+      const [,,,,dl,dr,n,rail,finish]=windowSpec(hole.opening.windowType);
+      const frame=mat(finish==='dark'?0x262933:0xf6f4ea,{roughness:.43});
+      const h=x=>height-dl+(dl-dr)*x/width;
+      const pane=new THREE.Shape();
+      pane.moveTo(0,0);pane.lineTo(width,0);pane.lineTo(width,h(width));pane.lineTo(0,h(0));pane.closePath();
+      const glass=new THREE.Mesh(new THREE.ExtrudeGeometry(pane,{depth:.016,bevelEnabled:false}),
+        mat(0x80abc3,{emissive:lightMode==="night"?0xffb45a:0,emissiveIntensity:1.8,transparent:true,opacity:lightMode==="night"?.76:.38,roughness:.1,depthWrite:false}));
+      glass.position.set(0,bottom,-.008);hinge.add(glass);
+      if(dl||dr){
+        const cap=new THREE.Shape();
+        cap.moveTo(0,height);cap.lineTo(width,height);cap.lineTo(dl?0:width,height-dl-dr);cap.closePath();
+        const infill=new THREE.Mesh(new THREE.ExtrudeGeometry(cap,{depth:WALL_T,bevelEnabled:false}),wood.clone());
+        infill.position.set(hole.a,bottom,-WALL_T/2);infill.castShadow=true;group.add(infill);
       }
-      for (const y of [bottom+.03,bottom+height-.03]) {
-        addBox(hinge,width,.045,.123,width/2,y,0,frame);
+      for(let j=0;j<=n;j++){
+        const x=.032+(width-.064)*j/n;
+        addBox(hinge,.065,h(x),.135,x,bottom+h(x)/2,0,frame);
       }
-      addBox(hinge,width+.10,.052,.28,width/2,bottom-.025,0,frame);
+      addBox(hinge,width,.069,.14,width/2,bottom+.034,0,frame);
+      addBox(hinge,Math.hypot(width,dl-dr),.069,.14,width/2,bottom+h(width/2)-.032,0,frame).rotation.z=Math.atan2(dl-dr,width);
+      if(rail)addBox(hinge,rail<1?width/2:width,.048,.09,rail<1?width/4:width/2,bottom+(rail<1?height*rail:rail),0,frame);
+      if(finish==='trim'){
+        const trim=mat(0x303137);
+        for(const x of [hole.a-.04,hole.b+.04])addBox(group,.08,height+.16,.21,x,bottom+height/2,0,trim);
+        for(const y of [bottom-.04,bottom+height+.04])addBox(group,width,.08,.21,hole.a+width/2,y,0,trim);
+      }
+      addBox(group,width+.11,.046,.29,hole.a+width/2,bottom-.025,0,frame);
     }
     hinge.userData.opening=hole.opening;
     hinge.rotation.y=(hingeState.get(hole.opening.id)??(hole.opening.kind==="door"))?-1.18:0;
@@ -1113,16 +1134,24 @@ function clearGhost(){
 function ghostAt(item,opening=false){
   draft=item;
   if(flat)return;
-  if(phantom?.name!==item.kind){
+  const ghostKey=item.kind+(item.windowType||"");
+  if(phantom?.name!==ghostKey){
     clearGhost();draft=item;
     if(opening){
       phantom=new THREE.Group();
       const h=item.h,w=item.w;
-      addBox(phantom,w,h,WALL_T+.06,0,h/2,0,mat(0x76d6ee));
-      for(const x of [-1,1])addBox(phantom,.055,h,WALL_T+.09,x*w/2,h/2,0,mat(0xfff4da));
-      for(const y of [0,h])addBox(phantom,w,.055,WALL_T+.09,0,y,0,mat(0xfff4da));
+      const [,,,,l,r,n]=item.windowType?windowSpec(item.windowType):[0,0,0,0,0,0,1];
+      const shape=new THREE.Shape();
+      shape.moveTo(-w/2,0);shape.lineTo(w/2,0);shape.lineTo(w/2,h-r);shape.lineTo(-w/2,h-l);shape.closePath();
+      phantom.add(new THREE.Mesh(new THREE.ShapeGeometry(shape),mat(0x76d6ee,{side:THREE.DoubleSide})));
+      for(let j=0;j<=n;j++){
+        const high=h-l+(l-r)*j/n;
+        addBox(phantom,.055,high,WALL_T+.09,w*(j/n-.5),high/2,0,mat(0xfff4da));
+      }
+      addBox(phantom,w,.055,WALL_T+.09,0,0,0,mat(0xfff4da));
+      addBox(phantom,Math.hypot(w,l-r),.055,WALL_T+.09,0,h-(l+r)/2,0,mat(0xfff4da)).rotation.z=Math.atan2(l-r,w);
     }else phantom=furnitureGroup(item,0,true);
-    phantom.name=item.kind;
+    phantom.name=ghostKey;
     phantom.traverse(m=>{
       m.castShadow=false;m.receiveShadow=false;
       if(!m.material)return;
@@ -1161,11 +1190,11 @@ function hoverAt(e){
     ghostAt(makeItem(armed,p.x,p.z));
   }else if(tool==='door'||tool==='window'){
     const hit=firstHit(e),wall=floor().walls.find(w=>w.id===(hit?.pick.wallId||hit?.pick.id));
-    const o=wall&&openingAt(wall,tool,hit.point);
+    const o=wall&&openingAt(wall,tool,hit.point,paneList.value);
     if(!o){hidePreview();return}
     const dx=wall.x2-wall.x1,dz=wall.z2-wall.z1;
-    ghostAt({kind:tool,x:wall.x1+dx*o.t,z:wall.z1+dz*o.t,w:o.width,d:WALL_T,
-      sill:tool==='door'?0:WIN_SILL,h:tool==='door'?DOOR_H:WIN_TOP-WIN_SILL,yaw:yawForLocalXAlong(dx,dz)},true);
+    ghostAt({kind:tool,windowType:o.windowType,x:wall.x1+dx*o.t,z:wall.z1+dz*o.t,w:o.width,d:WALL_T,
+      sill:tool==='door'?0:windowSpec(o.windowType)[2],h:tool==='door'?DOOR_H:windowSpec(o.windowType)[3]-windowSpec(o.windowType)[2],yaw:yawForLocalXAlong(dx,dz)},true);
   }
 }
 function turnDraft(dir){
@@ -1262,13 +1291,13 @@ function tryOpening(kind, wallId, point) {
     setStatus("Щёлкните по стене.");
     return;
   }
-  const opening = openingAt(wall, kind, point);
+  const opening = openingAt(wall, kind, point,paneList.value);
   if (!opening) {
     setStatus(kind === "door" ? "Дверь не встаёт: край стены или другой проём." : "Окно не встаёт: край стены или другой проём.");
     return;
   }
   remember();
-  wall.openings.push({ id: uid(), kind: opening.kind, t: opening.t, width: opening.width });
+  wall.openings.push({ id: uid(), ...opening });
   publish();
   setStatus(kind === "door" ? "Дверь врезана в стену." : "Окно врезано в стену.");
 }

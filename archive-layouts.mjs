@@ -22,7 +22,7 @@ export const archiveLayouts = [
 ].map(item => ({
   ...item,
   href: site + item.id + ".html",
-  image: site + "media/projects/" + item.photo + ".jpg",
+  image: "./facade-"+item.photo.slice(0,2)+".webp",
   levels: ["attic", "attic-porch", "sauna"].includes(item.profile) ? 2 : 1,
 }));
 
@@ -42,8 +42,8 @@ export function makeArchiveLayout(id) {
   };
   function partition(floor,x1,z1,x2,z2,fixtures = []) {
     const wall = { id:uid(), x1,z1,x2,z2, openings:[] };
-    for (const [kind,t] of fixtures) {
-      const opening = openingAt(wall,kind,{x:x1+(x2-x1)*t,z:z1+(z2-z1)*t});
+    for (const [kind,t,type] of fixtures) {
+      const opening = openingAt(wall,kind,{x:x1+(x2-x1)*t,z:z1+(z2-z1)*t},type);
       if (opening) wall.openings.push({ ...opening, id:uid() });
     }
     floor.walls.push(wall);
@@ -51,7 +51,7 @@ export function makeArchiveLayout(id) {
   if (profile === "double") {
     const floor = state.floors[0];
     // Album drawings 15-020 and 15-045…056, reduced to fit the game lot.
-    partition(floor,-6,4.5,5.1,4.5,[["window",.16],["window",.55],["window",.86]]);
+    partition(floor,-6,4.5,5.1,4.5,[["window",.22,"slim"],["window",.55,"slim"],["window",.86,"slim"]]);
     partition(floor,5.1,4.5,5.1,-4.5,[["door",.44],["window",.73]]);
     partition(floor,5.1,-4.5,-6,-4.5,[["window",.14],["window",.44],["window",.72]]);
     partition(floor,-6,-4.5,-6,4.5,[["door",.50],["window",.84]]);
@@ -88,15 +88,27 @@ export function makeArchiveLayout(id) {
   for (let level = 0; level < levels; level++) {
     const floor = state.floors[level];
     const x = width/2, front = depth/2 - 1, back = front - depth;
-    const glazing = profile === "barn" || profile === "wide";
-    const entry = profile === "corner" ? .23 : .5;
-    const frontOpenings = level ? [["window",.30],["window",.70]] : glazing ?
-      [["door",.5],["window",.2],["window",.8]] :
-      [["door",entry],["window",entry < .3 ? .68 : .22]];
+    const D=t=>['door',t], W=(t,type='classic')=>['window',t,type];
+    const attic=[W(.39,'rise'),W(.61,'fall')];
+    const panorama=[W(.5-2.31/width,'edgeL'),W(.5-1.08/width,'loftL'),D(.5),W(.5+1.08/width,'loftR'),W(.5+2.31/width,'edgeR')];
+    const fronts={
+      'dk107-kaluga':[W(.23),D(.5),W(.77)],
+      'dk2-moscow':[D(.2),W(.59,'tall'),W(.82,'tall')],
+      dk65:level?attic:[W(.34)],
+      dbh1:panorama, dk117:panorama, m1125:panorama,
+      dk13:level?attic:[D(.19),W(.43,'tall'),W(.6,'tall'),W(.82,'tall')],
+      m0825:[W(.1,'tall'),D(.25),W(.405,'hallL'),W(.595,'hallR'),W(.77,'tall'),D(.91)],
+      'dk2-vyritsa':[W(.27,'trim'),W(.51,'trim'),D(.78)],
+      dk15:[D(.19),W(.46,'shed'),W(.62,'shed'),W(.78,'shed')],
+      dk106:[W(.33,'slim'),D(.46),W(.59,'slim'),W(.82,'triple')],
+      s0725:[W(.22,'tall'),D(.49),W(.78,'tall')],
+      s0825:level?[W(.5)]:[D(.55)]
+    };
+    const frontOpenings=fronts[id];
     partition(floor,-x,front,x,front,frontOpenings);
     partition(floor,x,front,x,back,[["window",.32],["window",.73]]);
     partition(floor,x,back,-x,back,[["window",.25],["window",.75]]);
-    partition(floor,-x,back,-x,front,[["window",.45]]);
+    partition(floor,-x,back,-x,front,id==="dk65"&&!level?[D(.65),W(.29)]:[W(.45)]);
     const divider = profile === "barn" ? -x*.40 : profile === "wide" ? x*.32 : x*.20;
     partition(floor,divider,front,divider,back,[["door",.48]]);
     if (!level && ["wide","attic-porch","sauna","corner","hip"].includes(profile)) {
@@ -114,9 +126,9 @@ export function makeArchiveLayout(id) {
     item(floor,"plant",x-.55,front-.55);
     if (!level && levels>1) item(floor,"stairs",Math.max(-x+.65,divider-.85),front-2,{h:FLOOR_RISE});
     if (!level && ["porch","corner","attic-porch","barn","sauna"].includes(profile)) {
-      const left = profile === "corner";
+      const left = profile === "corner" && id!=="dk117" && id!=="dk2-vyritsa";
       const w = Math.min(6,width*(left ? .47 : .74));
-      item(floor,"terrace",left ? -x+w/2 : 0,front+.8,{w,d:1.6});
+      item(floor,"terrace",left ? -x+w/2 : id==="dk2-vyritsa"?x-w/2:0,front+.8,{w,d:1.6});
     }
   }
   return state;

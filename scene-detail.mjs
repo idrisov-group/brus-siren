@@ -147,9 +147,30 @@ export function createSceneDetails(scene, renderer, sun, ambient) {
     renderer.toneMappingExposure = 1.06;
   }
 
+  const sunset=new THREE.Group(),rng=randomSequence(12345);
+  scene.add(sunset);
+  for(let i=0;i<14;i++){
+    const cloud=document.createElement('canvas');cloud.width=768;cloud.height=320;
+    const ctx=cloud.getContext('2d');
+    for(let j=0;j<120;j++){
+      const x=90+588*rng(),y=229-(1-Math.abs(x-384)/300)*rng()*121,r=25+rng()*60;
+      const grad=ctx.createRadialGradient(x-r*.26,y-r*.6,1,x,y,r);
+      grad.addColorStop(0,j<56?'#ffbf78':'#ff92a1');
+      grad.addColorStop(.38,j<56?'#ff927a':'#cc4268');
+      grad.addColorStop(.8,j<56?'#ad3d67':'#534959');
+      grad.addColorStop(1,'#53344800');
+      ctx.fillStyle=grad;ctx.globalAlpha=j<56?.83:.33;ctx.fillRect(x-r,y-r,2*r,2*r);
+    }
+    const tex=new THREE.CanvasTexture(cloud);tex.colorSpace=THREE.SRGBColorSpace;
+    const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,fog:false,depthWrite:false,toneMapped:false,opacity:.93}));
+    const a=i*Math.PI/7;
+    sprite.scale.set(56+20*rng(),21+rng()*11,1);
+    sprite.position.set(95*Math.sin(a),13+rng()*12,95*Math.cos(a));sunset.add(sprite)
+  }
   return {
     timber, grass, garden,
     apply(mode) {
+      sunset.visible=mode==="evening";
       const choice = presets[mode] || presets.day;
       renderer.setClearColor(choice.sky,1);
       scene.fog.color.setHex(choice.sky);

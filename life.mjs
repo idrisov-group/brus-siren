@@ -32,7 +32,11 @@ function loadVisitor(role){
   });
   for(const key of ['head','spine_02','pelvis','thigh_l','thigh_r','calf_l','calf_r','upperarm_l','upperarm_r','lowerarm_l','lowerarm_r'])
    if(!bones[key])throw Error('Missing joint '+key);
-  return {root,pose(action,t){
+  let prev=0;
+  return {root,pose(action,t,elapsed=0){
+   const blend=1-Math.exp(-10*Math.max(.008,t-prev));prev=t;
+   const old=Object.values(bones).map(b=>b.quaternion.clone());
+   bones.spine_02.rotation.set(0,0,0);
    const walk=action==='walk',think=action==='think',wave=action==='wave',tap=action==='tap';
    const phase=t*5.95,swing=walk?Math.sin(phase):0;
    bones.pelvis.position.y=.9+(walk?.032*Math.abs(swing):.004*Math.sin(2*t));
@@ -50,17 +54,76 @@ function loadVisitor(role){
      bones.head.rotation.x=.16
     }
    }
+   const listen=action==='inspect'?smooth((elapsed-.2)/.85)-smooth((elapsed-1.7)/.65)+smooth((elapsed-3.9)/.76)-smooth((elapsed-5.32)/.65):0;
+   const knock=action==='inspect'?smooth((elapsed-1.98)/.6)-smooth((elapsed-3.9)/.5):0;
+   const rub=think||action==='inspect'&&elapsed>5.7;
+   bones.spine_02.rotation.x=.47*listen;
+   bones.head.rotation.y+=-1.32*listen;
+   bones.head.rotation.z-=.21*listen;
+   if(knock){
+    const beat=Math.pow(.5+.5*Math.cos((elapsed-2.74)*Math.PI*4),2);
+    bones.upperarm_r.rotation.set(-.21*knock,0,-.09);
+    bones.lowerarm_r.rotation.set(-(1.08+1.26*(1-beat))*knock,0,.16);
+    bones.head.rotation.x=.21;
+   }
+   if(rub){
+    bones.head.rotation.set(.14,.12*Math.sin(2*t),.065);
+    bones.upperarm_r.rotation.set(-.67,0,.26);
+    bones.lowerarm_r.rotation.set(-2.12+.09*Math.sin(10*t),0,.44);
+   }
+   Object.values(bones).forEach((b,i)=>b.quaternion.copy(old[i].slerp(b.quaternion,blend)));
   }};
  }).catch(error=>{rigs.delete(role);throw error}));
  return rigs.get(role)
 }
+let faces,faceLoad;
+function loadFaces(){
+ return faceLoad??=new GLTFLoader().loadAsync('./family-heads.glb').then(({scene})=>{
+  faces={};scene.traverse(m=>{if(m.isMesh)faces[m.material.name.split('_').pop()]=m})
+ }).catch(e=>{faceLoad=null;throw e})
+}
+function portrait(head,p,r){
+ const pivot=group(head);pivot.scale.set(r/.074*Number(p.shape)*(p.years<13?1.1:1),r/.074,r/.074);
+ for(const key of ['Skin','Eye',p.style]){
+  if(!faces[key])continue;
+  const mesh=faces[key].clone(),tone=key==='Eye'?'#e7ddd4':key==='Skin'?p.skin:p.hair;
+  if(key==='Skin'){
+   const profile=(p.female?'female-':'male-')+(p.age==='teen'?'young':p.age);
+   if(faces[profile])mesh.geometry=faces[profile].geometry
+  }
+  const id=key+tone;
+  if(!inks.has(id)){
+   const m=mesh.material.clone();m.color.set(tone);
+   if(key===p.style){m.alphaTest=.37;m.color.multiplyScalar(2.8)}
+   inks.set(id,m)
+  }
+  if(key==='bob01'){mesh.rotation.x=-.33;mesh.position.y=.005}
+  mesh.material=inks.get(id);mesh.castShadow=true;pivot.add(mesh)
+ }
+ for(const i of [-1,1]){
+  ball(pivot,p.eyes,i*.0176,0,.0604,.0041,.0041,.0016);
+  ball(pivot,0x16141b,i*.0176,0,.0617,.002,.002,.001);
+  if(p.glasses){
+   const frame=part(pivot,0x39313a,i*.021,0,.066,.021,.016,.019,spectacles);
+   frame.rotation.y=i*.12
+  }
+ }
+ if(p.glasses)part(pivot,0x39313a,0,.004,.067,.009,.002,.002)
+}
+const spectacles=new T.TorusGeometry(1,.069,6,32),skirt=new T.CylinderGeometry(.099,.162,.26,28);
+const tailor=points=>new T.LatheGeometry(points.map(([x,y])=>new T.Vector2(x,y)),24);
+const sweater=tailor([[0,-.05],[.95,-.05],[.96,0],[.85,.29],[.95,.68],[.99,.91],[.86,1.02],[.4,1.13],[0,1.13]]);
+const trouser=tailor([[0,-1],[.82,-1],[.88,-.76],[1.06,-.28],[1,.03],[0,.03]]);
+const sleeve=tailor([[0,-1],[.78,-1],[.93,-.52],[1,.02],[.76,.19],[0,.24]]);
 function person(parent,p){
  const {age,female,color,boss,driver}=p,[k,hip,shoulder,h]=sizes[age],suit=boss||driver,
- skin=boss?0xb97552:0xe6a67f,hair=age==='old'?0xbeb7ac:boss?0x291c19:female?0x593328:0x382625,
- root=group(parent),body=group(root),head=group(body,0,.904,0),dark=0x24202a,legs=[],arms=[];
- root.scale.setScalar(h+(female?0:.08));
+ skin=p.skin|| (boss?0xb97552:0xe6a67f),hair=age==='old'?0xbeb7ac:boss?0x291c19:female?0x593328:0x382625,
+ root=group(parent),body=group(root),head=group(body,0,.904,0),dark=p.pants||0x24202a,legs=[],arms=[];
+ root.scale.setScalar(p.years<3?.69+p.years*.1:p.years<13?.91+p.years*.049:p.years<18?1.49+(p.years-13)*.045:h+(female?0:.08));
+ body.scale.x=Number(p.build||1)*(female?.94:1);body.scale.z=Number(p.build||1);
  const r=age==='baby'?.137:age==='child'?.11:.094;
  head.position.y=1-r;
+ if(faces&&p.style)portrait(head,p,r);else{
  ball(head,skin,0,0,0,r*.87,r,r*.86);
  ball(head,hair,0,r*.48,-.012,r*.91,r*.62,r*.84);
  if(female)ball(head,hair,0,-.017,-r*.6,r,.124,.05);
@@ -81,29 +144,30 @@ function person(parent,p){
  }
  ball(head,skin,0,-.014,r*.86,.011,.012,.012);
  for(let j=-3;j<=3;j++)ball(head,0x783f3a,j*.006,-.036+j*j*.00078,r*.81,.004,.0028,.005);
+ }
  part(body,skin,0,shoulder+.037,0,.084,.09,.083,tube);
  const width=boss?.147:.123;
- ball(body,color,0,(hip+shoulder)/2,0,width,(shoulder-hip)*.69,.081);
- part(body,color,0,hip+.08,0,width*1.75,.18,.141,tube);
+ part(body,color,0,hip,0,width,shoulder-hip,.079,sweater);
+ part(body,color,0,shoulder+.036,0,.108,.022,.103,tube);
  if(suit){part(body,0xfffaf8,0,shoulder-.065,.077,.068,.167,.012);for(let i of [-1,1])part(body,color,.043*i,shoulder-.077,.086,.038,.187,.013).rotation.z=i*.31}
  for(const i of [-1,1]){
   let leg=group(body,i*.052,hip,0),shin=group(leg,0,k-hip,0),arm=group(body,i*width,shoulder-.01),fore=group(arm,0,-.145,0);
   legs.push([leg,shin]);arms.push([arm,fore]);
-  part(leg,dark,0,(k-hip)/2,0,.094,hip-k+.033,.10,tube);
-  part(shin,dark,0,-k*.45,0,.082,k*.93,.083,tube);
-  ball(shin,suit?0x171622:0xf4eade,0,-k+.032,.022,.048,.033,.078);
-  ball(arm,color,0,-.062,0,.046,.109,.049);
-  part(fore,color,0,-.052,0,.073,.13,.075,tube);
+  part(leg,dark,0,0,0,.054,hip-k,.058,trouser);
+  part(shin,dark,0,0,0,.047,k*.93,.051,trouser);
+  ball(shin,suit?0x171622:p.shoes||0xf4eade,0,-k+.032,.022,.048,.033,.078);
+  part(arm,color,0,0,0,.041,.152,.047,sleeve);
+  part(fore,p.coat==="tee"?skin:color,0,0,0,.035,.117,.038,sleeve);
   ball(fore,skin,0,-.139,0,.034,.044,.035);
  }
  // Tailoring, collars, cuffs and ankle details.
  for(const i of [-1,1]){
-  ball(body,color,i*width*.69,shoulder-.019,0,width*.52,.05,.072);
-  ball(body,suit?0xfffbef:0xf1d9b4,i*.031,shoulder+.002,.062,.032,.013,.022).rotation.z=i*.46;
+  if(suit)ball(body,color,i*width*.69,shoulder-.019,0,width*.52,.05,.072);
+  if(suit)ball(body,suit?0xfffbef:0xf1d9b4,i*.031,shoulder+.002,.062,.032,.013,.022).rotation.z=i*.46;
   const [leg,shin]=legs[i<0?0:1],fore=arms[i<0?0:1][1];
   ball(leg,dark,0,k-hip,0,.044,.048,.047);
-  ball(fore,color,0,0,0,.038,.039,.04);
-  part(fore,suit?0xfff7e9:color,0,-.111,0,.078,.02,.08,tube);
+  ball(fore,p.coat==="tee"?skin:color,0,0,0,.038,.039,.04);
+  part(fore,suit?0xfff7e9:p.coat==="tee"?skin:color,0,-.111,0,.078,.02,.08,tube);
   ball(shin,0x332a34,0,-k+.014,.022,.049,.013,.078);
   ball(fore,skin,-i*.027,-.14,.024,.012,.021,.012);
  }
@@ -111,14 +175,21 @@ function person(parent,p){
   ball(body,boss?0x782834:0x1d2937,0,shoulder-.054,.09,.013,.073,.007);
   part(body,0xfaf3e4,.081,shoulder-.07,.076,.032,.009,.009).rotation.z=.13;
   for(let i=0;i<2;i++)ball(body,0xbda77b,0,hip+.13-i*.045,.083,.005,.005,.005);
- }else if(age!=='baby')part(body,0x574454,0,hip+.034,0,width*1.79,.021,.15,tube);
+ }else if(p.coat==="jacket")part(body,0x574454,0,hip+.034,0,width*1.79,.021,.15,tube);
+ if(p.coat==='dress')part(body,color,0,hip-.055,0,1,1,.76,skirt);
+ if(p.coat==='jacket'){
+  part(body,0xf6f0e9,0,shoulder-.069,.079,.063,.145,.008);
+  for(const i of [-1,1])part(body,color,.046*i,shoulder-.075,.084,.047,.17,.012).rotation.z=i*.33;
+  for(let i=0;i<3;i++)ball(body,0xc09a60,0,hip+.15-i*.042,.084,.006,.006,.005);
+ }
  const bag=group(body,.218,0,0),book=group(body,0,hip+.098,.207),phone=group(arms[0][1],0,-.16,0);
  part(bag,0x392c40,0,.128,0,.14,.237,.19);part(bag,color,0,.126,0,.147,.202,.16);part(bag,dark,0,.24,0,.026,.114,.023);
  part(book,0xf2cd83,0,0,0,.223,.016,.133);book.rotation.x=.54;
  part(phone,dark,0,0,0,.067,.019,.112);
  function pose(action,t){
-  const phase=t*10%12,i=Math.floor(phase),s=mix(stride[i],stride[(i+1)%12],phase-i),walk=action==='walk'||action==='bag',sit=['sit','bath','wc','tvSit'].includes(action),read=action==='read';
-  bag.visible=action==='bag';book.visible=read;phone.visible=action==='self';
+  if(p.years===0&&action==='bag')action='idle';
+  const phase=t*10%12,i=Math.floor(phase),s=mix(stride[i],stride[(i+1)%12],phase-i),walk=action==='walk'||action==='bag'||action==='carryWalk',sit=['sit','bath','wc','tvSit'].includes(action),read=action==='read';
+  bag.visible=action==='bag'&&age!=='baby';book.visible=read;phone.visible=action==='self';
   body.position.y=walk?-.054*s*s:sit?.45/root.scale.y-hip:.004*Math.sin(3*t);
   body.rotation.y=walk?.092*s:0;
   body.rotation.z=walk?.021*s:action==='think'?.035:0;
@@ -135,6 +206,7 @@ function person(parent,p){
    if(action==='think'&&!j){u.rotation.x=-.77;f.rotation.x=-1.94+.12*Math.sin(9*t);f.rotation.z=.59}else f.rotation.z=0;
    if(action==='self'&&!j){u.rotation.x=-2.08;u.rotation.z=-.48}
    if(action==='wave'&&j){u.rotation.z=2.65+.3*Math.sin(t*6)}
+   if(action==='carry'||action==='carryWalk'){u.rotation.x=-.59;f.rotation.x=-1.45;u.rotation.z=j?.43:.8}
    if(['use','bath','door'].includes(action)){u.rotation.x=-1.15+.23*Math.sin(5*t+j);f.rotation.x=-.45}
   });
  }
@@ -169,16 +241,28 @@ function loadSedan(){
   const wheels=scene.children.filter(o=>o.name.startsWith('Wheel')),door=scene.getObjectByName('Door');
   if(!door||wheels.length!==4)throw Error('Incomplete W223');
   // Soft bands of sky and trees for the paint and glazing, without an external HDR map.
-  const sky=document.createElement('canvas');sky.width=512;sky.height=256;
-  const ctx=sky.getContext('2d'),grad=ctx.createLinearGradient(0,0,0,256);
+  const sky=document.createElement('canvas');sky.width=2048;sky.height=1024;
+  const ctx=sky.getContext('2d');ctx.scale(4,4);const grad=ctx.createLinearGradient(0,0,0,256);
   for(const [y,c] of [[0,'#282a30'],[.39,'#555962'],[.48,'#182720'],[.52,'#f8f3de'],[.64,'#a0c8e6'],[.85,'#f6fbff'],[1,'#637f9a']])grad.addColorStop(y,c);
   ctx.fillStyle=grad;ctx.fillRect(0,0,512,256);
+  for(let x=0;x<512;x+=1.4){
+   const h=8+5*Math.sin(.14*x)+14*Math.random();
+   ctx.fillStyle='#18232a';ctx.beginPath();ctx.moveTo(x-5,121);ctx.lineTo(x,121+h);ctx.lineTo(x+5,121);ctx.fill()
+  }
+  for(const x of [34,165,345,410]){
+   const glow=ctx.createRadialGradient(x,162,1,x,162,39);
+   glow.addColorStop(0,'white');glow.addColorStop(1,'#ffffff00');ctx.fillStyle=glow;ctx.fillRect(x-39,123,78,78);
+   ctx.fillStyle='#ffffff';ctx.fillRect(x-27,153,53,3)
+  }
   const env=new T.CanvasTexture(sky);env.mapping=T.EquirectangularReflectionMapping;env.colorSpace=T.SRGBColorSpace;
   scene.traverse(o=>{
    if(!o.isMesh)return;
    o.castShadow=true;
    const m=o.material;
    if(/Onyx|Glass|Chrome|Alloy/.test(m.name)){m.envMap=env;m.envMapIntensity=.78}
+   if(m.name.endsWith('_Onyx')){
+    o.material=new T.MeshPhysicalMaterial({name:m.name,color:0x161922,metalness:.84,roughness:.205,clearcoat:1,clearcoatRoughness:.077,envMap:env,envMapIntensity:1.32,side:m.side});
+   }
    if(m.name.endsWith('_Glass')){m.color.setHex(0x294058);m.roughness=.21}
    if(m.name.endsWith('_LED'))m.emissiveIntensity=2;
   });
@@ -336,33 +420,93 @@ export function createLife(api){
  const alignRoad=api.garden?street(scene,api.garden):null;
  const stage=canvas.parentElement;
  stage.insertAdjacentHTML('beforeend',`
- <div class="lifeBar">
- <button id="moveIn">Заселить вашу семью</button><button id="editKin" hidden>Состав семьи</button><button id="photo" hidden>Фотография</button><button id="houseCmd" hidden>Управление домом</button>
+ <div id="remark" hidden></div><div class="lifeBar">
+ <button id="moveIn" aria-label="Заселить вашу семью" data-tip="Создайте членов семьи, выберите внешность и одежду каждого и заселите их в дом."><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="6.5" cy="6" r="3"/><circle cx="17.5" cy="6" r="3"/><circle cx="12" cy="13.5" r="2.4"/><path d="M2 19v-4a4.6 4.6 0 0 1 6-4M22 19v-4a4.6 4.6 0 0 0-6-4M8 21a4 4 0 0 1 8 0"/></svg></button><button id="editKin" hidden>Состав семьи</button><button id="photo" hidden>Фотография</button><button id="houseCmd" hidden>Управление домом</button>
  <button id="visit" aria-label="Нажмите на эту кнопку, чтобы приехал Идрисов и оценил ваш дом"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M2 12 12 3l10 9M5 10v11h14V10M8 14l3 3 5-6"/></svg></button>
  <button id="skip" hidden>Пропустить</button></div>
  <div class="lifeCmd" hidden id="orders"></div>
  <div id="marquee" hidden></div><div id="eraseCmd" class="eraseCmd" hidden><button id="eraseAll"></button><button id="eraseCancel">Отмена</button></div>`);
  document.body.insertAdjacentHTML('beforeend',`
- <dialog class="life" id="kin"><form id="kinForm"><h2>Кто будет жить в доме?</h2><p>Выберите членов семьи и цвет одежды каждого. Можно добавить до пяти детей.</p><div id="adults"></div><label>Дети <select id="kids"></select></label><div id="children"></div><p role="alert" id="kinError"></p><footer><button type="button" id="cancelKin">Отмена</button><button class="primary">Заселить семью</button></footer></form></dialog>
+ <dialog class="life" id="kin"><form id="kinForm"><h2>Ваша семья</h2><div id="kinTabs"></div>
+ <div class="kinGrid"><div class="kinView"><canvas id="kinCanvas"></canvas><input aria-label="Поворот персонажа" id="turnKin" type="range" min="-3.14" max="3.14" step=".02" value=".24"><button type="button" id="zoomKin">Лицо</button></div>
+ <div><div id="kinFields"></div><button type="button" id="dropKin">Убрать из семьи</button></div></div>
+ <div class="kinAdd"><select aria-label="Новый член семьи" id="addRole"></select><button type="button" id="addKin">+ Добавить</button></div><p role="alert" id="kinError"></p><footer><button type="button" id="cancelKin">Отмена</button><button class="primary">Заселить семью</button></footer></form></dialog>
  <dialog class="life" id="picture"><h2>Наше новоселье</h2><img id="print" alt="Семья перед своим домом"><footer><button>Закрыть</button><a download="Сирень-новоселье.png" id="savePic">Сохранить фото</a></footer></dialog>
  <dialog class="life" id="verdict"><h2>Мнение Идрисова</h2><p id="rating"></p><small>Игровая оценка эскиза</small><footer><button class="primary">Вернуться</button></footer></dialog>`);
  for(const id of ['picture','verdict'])$(id).querySelector('button').onclick=()=>$(id).close();
- const roles=['Мама','Папа','Бабушки','Дедушки'],colors=['#ba4869','#376786','#9969a6','#408377','#d58442','#557a57','#e29066','#6b67b9','#458f9e','#ba6086','#5f9a79'];
- const options=n=>Array.from({length:n+1},(_,i)=>'<option>'+i+'</option>').join('');
- $('adults').innerHTML=roles.map((r,i)=>`<label>${r}<select id="count${i}">${options(i<2?1:2)}</select></label><div id="dye${i}"></div>`).join('');
- $('kids').innerHTML=options(5);
- function rows(id,n,child=false){
-  const dest=$(id);
-  while(dest.children.length>n)dest.lastChild.remove();
-  while(dest.children.length<n){
-   let i=dest.children.length,j=child?6+i:[0,1,2,4][+id.slice(-1)]+i;
-   dest.insertAdjacentHTML('beforeend',`<div class="person">${child?`<span>${i+1}</span><select aria-label="Пол ребёнка ${i+1}"><option>Девочка</option><option>Мальчик</option></select><select aria-label="Возраст ребёнка ${i+1}"><option value="baby">Лялька</option><option value="child" selected>Маленький ребёнок</option><option value="teen">Подросток</option></select>`:'<small>Одежда '+(i+1)+'</small>'}<input aria-label="Цвет одежды" type="color" value="${colors[j]}"></div>`)
-  }
+ const roles=['Мама','Папа','Бабушка','Дедушка','Взрослый','Подросток','Ребёнок','Малыш'];
+ const makeMember=i=>({role:i,name:roles[i],female:!(i%2),years:[34,36,65,67,25,15,8,0][i],
+   skin:'#ffebdb',eyes:'#4a3726',hair:[2,3].includes(i)?'#ded8d1':'#633d2c',style:i===7?'none':i%2?'short02':'ponytail01',
+   shape:'1',build:'1',glasses:i===2||i===3,coat:'jumper',color:i%2?'#386388':'#b34e72',pants:'#303142',shoes:'#d1b69a'});
+ const fields=$('kinFields'),selects={role:roles,female:['Мужской','Женский'],style:{short02:'Короткая',short04:'С пробором',bob01:'Каре',ponytail01:'Хвост',none:'Без волос'},shape:{'1':'Овальное','1.13':'Круглое','0.91':'Узкое'},build:{'1':'Среднее','0.86':'Стройное','1.19':'Плотное'},coat:{jumper:'Джемпер',jacket:'Пиджак',dress:'Платье',tee:'Футболка'}};
+ const kinLabels={role:'Кто в семье',name:'Имя',years:'Возраст, лет',female:'Пол',build:'Телосложение',shape:'Лицо',skin:'Тон кожи',eyes:'Глаза',style:'Причёска',hair:'Цвет волос',glasses:'Очки',coat:'Одежда',color:'Верх',pants:'Низ',shoes:'Обувь'};
+ const inputs={};
+ let draft,index,preview,focusFace=false,yaw=.24;
+ for(const [key,title] of Object.entries(kinLabels)){
+  const label=document.createElement('label'),el=document.createElement(selects[key]?'select':'input');
+  inputs[key]=el;label.textContent=title;label.append(el);fields.append(label);
+  if(selects[key])for(const [k,v] of Object.entries(selects[key]))el.add(new Option(v,k));
+  else if(key==='name'){el.type='text';el.maxLength=22}
+  else if(key==='years'){el.type='number';el.min=0;el.max=100;el.required=true}
+  else el.type=key==='glasses'?'checkbox':'color';
+  el.oninput=()=>{
+   const p=draft[index];
+   if(key==='role'){
+    const def=makeMember(+el.value);
+    if(p.name===roles[p.role])p.name=def.name;
+    Object.assign(p,{role:def.role,years:def.years,female:def.female});choose(index);return
+   }
+   p[key]=key==='years'?Math.max(0,Math.min(100,Math.round(+el.value))):key==='female'?!!+el.value:key==='glasses'?el.checked:el.value;
+   if(key==='name')tabs();
+   drawKin()
+  };
  }
- roles.forEach((r,i)=>{const c=$('count'+i);c.value=i<2?1:0;c.onchange=()=>rows('dye'+i,+c.value);c.onchange()});
- $('kids').value=1;$('kids').onchange=()=>rows('children',+$('kids').value,true);$('kids').onchange();
+ function tabs(){
+  $('kinTabs').replaceChildren(...draft.map((p,i)=>{
+   const b=document.createElement('button');b.type='button';b.textContent=p.name||roles[p.role];b.setAttribute('aria-pressed',i===index);b.onclick=()=>choose(i);return b
+  }));
+  $('dropKin').disabled=draft.length===1;$('addKin').disabled=draft.length>=11
+ }
+ function choose(i){
+  index=i;tabs();
+  for(const [k,el] of Object.entries(inputs)){
+   if(k==='glasses')el.checked=draft[i][k];else el.value=k==='female'?+draft[i][k]:draft[i][k]
+  }
+  drawKin()
+ }
+ function member(p){
+  const y=p.years;
+  return {...p,name:p.name.trim()||roles[p.role],age:y<3?'baby':y<13?'child':y<18?'teen':y>=60?'old':'young'}
+ }
+ function drawKin(){
+  if(!$('kin').open)return;
+  if(!preview){
+   const r=new T.WebGLRenderer({canvas:$('kinCanvas'),antialias:true,alpha:true}),sc=new T.Scene(),cam=new T.PerspectiveCamera(28,1,.01,18);
+   const key=new T.DirectionalLight(0xfff2dd,2.1);key.position.set(2,4,4);
+   sc.add(new T.HemisphereLight(0xfffaff,0xffd8da,1.85),key);
+   preview={r,sc,cam,model:group(sc)}
+  }
+  const {r,sc,cam,model}=preview,cv=r.domElement;
+  model.clear();const a=person(model,member(draft[index])),h=a.root.scale.y;
+  const aspect=cv.clientWidth/Math.max(1,cv.clientHeight);
+  r.setSize(cv.clientWidth*1.6,cv.clientHeight*1.6,false);cam.aspect=aspect;cam.updateProjectionMatrix();
+  cam.position.set(0,h*(focusFace?.922:.51),h*(focusFace?.85:2.35)*Math.max(1,.55/aspect));
+  model.rotation.y=yaw;r.render(sc,cam)
+ }
+ $('zoomKin').onclick=()=>{focusFace=!focusFace;$('zoomKin').textContent=focusFace?'В полный рост':'Лицо';drawKin()};
+ $('turnKin').oninput=e=>{yaw=+e.target.value;drawKin()};
+ $('dropKin').onclick=()=>{draft.splice(index,1);choose(Math.max(0,index-1))};
+ roles.forEach((r,i)=>$('addRole').add(new Option(r,i)));$('addRole').value=6;
+ $('addKin').onclick=()=>{draft.push(makeMember(+$('addRole').value));choose(draft.length-1)};
+ let saved=[0,1,6].map(makeMember);
+ try{const stored=JSON.parse(localStorage.getItem('siren.household.1'));if(stored?.length&&stored.length<=11&&stored.every(p=>roles[p.role]&&typeof p.name==='string'))saved=stored}catch{}
+ function editFamily(){
+  draft=saved.map(p=>({...p}));$('kin').showModal();choose(0);
+  loadFaces().then(drawKin).catch(()=>{$('kinError').textContent='Детальные лица пока недоступны. Показаны упрощённые модели.'})
+ }
  $('cancelKin').onclick=()=>$('kin').close();
- $('editKin').onclick=()=>$('kin').showModal();
+ $('editKin').onclick=editFamily;
+ window.addEventListener('resize',drawKin);
  $('photo').onclick=()=>$('picture').showModal();
  let family=[],mode='build',movie=null,prior,sky,lights=group(scene),last=performance.now(),clock=0,marks=[],screens=[],hinges=[],maps=[],jobs=[],shots=false;
  const fill=new T.DirectionalLight(0xffead1,1.7);fill.visible=false;scene.add(fill);
@@ -467,6 +611,7 @@ export function createLife(api){
   }else if((a.wait-=dt)<=0){
    a.act='idle';a.wait=1.3+Math.random()*2;
    let j=rnd(jobs.filter(j=>j.action!=='door'&&!family.some(b=>b.job?.o===j.o||b.using?.o===j.o&&b.act!=='idle')));
+   if(a.p.years===0){a.pose('idle',clock);return}
    if(!j||Math.random()<.18){
     const f=rnd(api.state.floors.filter(f=>f.walls.length));if(f){const b=boundsOf(f.walls);j={x:(b.minX+b.maxX)/2,z:(b.minZ+b.maxZ)/2,i:api.state.floors.indexOf(f),action:'look',o:{}}}
    }
@@ -502,7 +647,8 @@ export function createLife(api){
  function bar(){
   const active=mode!=='build';document.body.classList.toggle('living',active);document.body.classList.toggle('movie',!!movie);
   $('skip').hidden=!movie;$('houseCmd').hidden=mode!=='live';$('editKin').hidden=!family.length||active;
-  $('moveIn').textContent=active?'Вернуться к стройке':family.length?'Вернуться к семье':'Заселить вашу семью';
+  $('moveIn').setAttribute('aria-label',active?'Вернуться к стройке':family.length?'Вернуться к семье':'Заселить вашу семью');
+  $('moveIn').dataset.tip=active?'Приостановить жизнь семьи и вернуться к стройке':family.length?'Продолжить жизнь семьи в доме':'Создать персонажей, выбрать одежду и заселить семью в дом';
   $('photo').hidden=!shots;orders.hidden=true;api.resize()
  }
  function overhead(){
@@ -517,12 +663,10 @@ export function createLife(api){
   controls.target.copy(prior.target);camera.position.copy(prior.eye);controls.update();residents.visible=true;
   status('Семья на паузе. Можно продолжить стройку.')
  }
- $('moveIn').onclick=()=>mode==='live'?leave():family.length?enter():$('kin').showModal();
+ $('moveIn').onclick=()=>mode==='live'?leave():family.length?enter():editFamily();
  $('kinForm').onsubmit=e=>{
-  e.preventDefault();const list=[];
-  roles.forEach((r,i)=>Array.from($('dye'+i).querySelectorAll('input')).forEach((input,k)=>list.push({name:i<2?r:(i===2?'Бабушка ':'Дедушка ')+(k+1),age:i<2?'young':'old',female:i%2===0,color:input.value})));
-  for(const row of $('children').children){const [sex,age]=row.querySelectorAll('select');list.push({name:sex.value+' '+row.firstChild.textContent,age:age.value,female:!sex.selectedIndex,color:row.querySelector('input').value})}
-  if(!list.length){$('kinError').textContent='Добавьте хотя бы одного члена семьи.';return}
+  e.preventDefault();saved=draft.map(member);const list=saved;
+  try{localStorage.setItem('siren.household.1',JSON.stringify(saved))}catch{}
   residents.clear();family=list.map(p=>person(residents,p));$('kin').close();start(false)
  };
 
@@ -540,6 +684,46 @@ export function createLife(api){
   const entry=door?(door.x-cx)*Math.cos(angle)-(door.z-cz)*Math.sin(angle):0;
   return {cx,cz,w,d,entry,door,angle};
  }
+ let audio;
+ function knockSound(){
+  if(audio?.state!=="running")return;
+  const now=audio.currentTime;
+  for(const hz of [168,391,712]){
+   const tone=audio.createOscillator(),gain=audio.createGain();
+   tone.frequency.value=hz;gain.gain.setValueAtTime(.052,now);
+   gain.gain.exponentialRampToValueAtTime(.0001,now+.105);
+   tone.connect(gain).connect(audio.destination);tone.start(now);tone.stop(now+.12)
+  }
+ }
+ function survey(cx,cz,angle,w,d,entry){
+  // Sample only unglazed stretches of the perimeter in the arrival camera's coordinates.
+  const spots=[[],[],[]],c=Math.cos(angle),s=Math.sin(angle);
+  for(const wall of api.state.floors[0].walls){
+   const dx=wall.x2-wall.x1,dz=wall.z2-wall.z1,len=Math.hypot(dx,dz);
+   for(let a=.56;a<len-.55;a+=.1){
+    if(wall.openings.some(o=>Math.abs(o.t*len-a)<o.width/2+.43))continue;
+    const X=wall.x1+dx*a/len-cx,Z=wall.z1+dz*a/len-cz,x=X*c-Z*s,z=X*s+Z*c;
+    if(Math.abs(x-w)<.04)spots[0].push([w+.38,z,-Math.PI/2]);
+    if(Math.abs(z+d)<.04)spots[1].push([x,-d-.38,0]);
+    if(Math.abs(x+w)<.04)spots[2].push([-w-.38,z,Math.PI/2])
+   }
+  }
+  const stop=(t,i,fallback)=>{
+   const hit=spots[i][Math.floor(spots[i].length/2)];
+   const [x,z,yaw]=hit||fallback;
+   return [[t,x,z],[t+7,x,z,yaw,hit?'inspect':'think',i]]
+  };
+  return [[5,-.83,d+7.89],[10,0,d+2],[13,0,d+2,Math.PI,'think'],[17,w+1,d+1],
+   ...stop(21,0,[w+1,0,-Math.PI/2]),[32,w+1,-d-1],...stop(36,1,[0,-d-1,0]),
+   [47,-w-1,-d-1],...stop(51,2,[-w-1,0,Math.PI/2]),[62,-w-1,d+1.6],
+   [68,entry,d+1.6],[70,entry,d-.5],[73,entry*.5,0],[77,entry*.5,0,0,'think'],
+   [80,entry,d-.5],[82,entry,d+1.6],[85,entry,d+1.6,0,'wave']]
+ }
+ const quotes=[
+ ['Вот она, наша строжка. Приятно провести ладонью!','Какой ровный звук! Узнаю наш брус.'],
+ ['Посмотрите, как плотно мастера подогнали венцы!','Слышите? Вот за что я люблю дерево с нашего производства.'],
+ ['Как красиво легли волокна. Наши ребята умеют выбирать древесину!','Отличная работа сборщиков. Всё на своём месте!']
+ ];
  function start(visit,[boss,driver,sedan]=[]){
   const back=mode;
   if(back==='build')enter();
@@ -549,6 +733,7 @@ export function createLife(api){
   let car=vehicle(local,!visit,sedan);
   movie={visit,back,local,w,d,entry,door,angle,car,time:0,captured:false,inside:false};
   if(visit){
+   movie.path=survey(cx,cz,angle,w,d,entry);
    movie.boss=boss||person(local,{boss:true,color:0x20202a,age:'young'});
    movie.driver=driver||person(local,{driver:true,color:0x30384b,age:'young'});
    if(boss)local.add(boss.root);
@@ -564,6 +749,7 @@ export function createLife(api){
  $('visit').addEventListener('pointerenter',()=>prepareVisit(),{once:true});
  $('visit').onclick=async()=>{
   if(movie||$('visit').disabled)return;
+  try{audio??=new AudioContext();audio.resume().catch(()=>{})}catch{}
   $('visit').disabled=true;status('Готовим приезд Идрисова…');
   const assets=[],before=mode;
   let timer;
@@ -625,6 +811,15 @@ export function createLife(api){
     a.root.rotation.y=exit>0?Math.PI:q<1?Math.atan2(offset+1.08,-7.03):-.08*offset;
     a.pose(exit>0?'bag':q<1?'bag':photo?(i===Math.floor(n/2)?'self':'wave'):'idle',clock+i*.12)
    });
+   const guardians=family.filter(a=>a.p.years>=18);
+   for(const [i,baby] of family.filter(a=>a.p.years===0).entries()){
+    const guardian=guardians[i];if(!guardian)break;
+    baby.root.visible=guardian.root.visible;
+    const direction=guardian.root.rotation.y;
+    baby.root.position.copy(guardian.root.position).add(V(.28*Math.cos(direction)+.24*Math.sin(direction),.77,.24*Math.cos(direction)-.28*Math.sin(direction)));
+    baby.root.rotation.y=direction;baby.pose('idle',clock);
+    guardian.pose(t<10||t>16?'carryWalk':'carry',clock)
+   }
    if(t+extra>4.9){
     const follow=smooth((t+extra-4.9)/(6+extra));
     frame(6.4*ratio*(1-follow),2.45,road+5*ratio-6*follow,0,1.13,mix(road-1.6,d+1,follow));
@@ -640,17 +835,20 @@ export function createLife(api){
    return
   }
   const {boss,driver}=m;
-  const chapter=t<10?'Приезд':t<63?'Осмотр фасадов':t<76?'Осмотр внутри':'Итоги осмотра';
+  const chapter=t<10?'Приезд':t<68?'Осмотр фасадов':t<81?'Осмотр внутри':'Итоги осмотра';
   if(m.chapter!==chapter){m.chapter=chapter;status('Идрисов · '+chapter)}
   const approach=smooth((t-3)/1.55)-smooth((t-8.75)/1.25);
   driver.root.visible=t>3&&t<10;driver.root.position.set(.78-2.27*approach,.032,road-1.23-.59*approach);
   driver.root.rotation.y=t<4.55?-1.85:t>8.75?1.28:1.08;
   driver.pose(t<4.55||t>8.75?'walk':'door',clock);
   boss.root.visible=t>=5;
-  const path=[[5,-.83,road-2.11],[10,0,d+2],[12,0,d+2],[17,w+1.6,d+1.6],[21,w+1.6,d+1.6],[29,w+1.6,-d-1.6],[33,w+1.6,-d-1.6],[42,-w-1.6,-d-1.6],[46,-w-1.6,-d-1.6],[54,-w-1.6,d+1.6],[57,-w-1.6,d+1.6],[63,entry,d+1],[65,entry,d-.5],[68,entry*.5,0],[72,entry*.5,0],[75,entry,d-.5],[77,entry,d+1],[80,entry,d+1]];
-  const k=Math.max(1,path.findIndex(a=>a[0]>=Math.min(t,80))),[t0,x0,z0]=path[k-1],[t1,x1,z1]=path[k],s=smooth((t-t0)/(t1-t0)),x=mix(x0,x1,s),z=mix(z0,z1,s),moving=x0!==x1||z0!==z1;
-  boss.root.position.set(x,.016,z);boss.root.rotation.set(0,moving?Math.atan2(x1-x0,z1-z0):t>=77?0:Math.atan2(-x,-z),0);
-  boss.pose(moving?'walk':t>=77?'wave':['think','tap','look'][k%3],clock);
+  const path=m.path;
+  const k=Math.max(1,path.findIndex(a=>a[0]>=Math.min(t,85))),[t0,x0,z0]=path[k-1],[t1,x1,z1,yaw,action,side]=path[k];
+  const u=clamp((t-t0)/(t1-t0)),s=.66*u+.34*smooth(u),x=mix(x0,x1,s),z=mix(z0,z1,s),dt=t-t0;
+  const face=yaw??Math.atan2(x1-x0,z1-z0),delta=face-boss.root.rotation.y;
+  boss.root.position.set(x,.016,z);
+  boss.root.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-9*(t-(m.lastPose??t-.1))));m.lastPose=t;
+  boss.pose(action||'walk',clock,dt);
   if(t>6.4&&t<10){
    const pull=smooth((t-8.65)/1.35);
    frame(x+.48+1.75*pull,1.66+.42*pull,Math.max(d+.88,z-1.52*ratio),x,1.43-.22*pull,z)
@@ -659,14 +857,32 @@ export function createLife(api){
    let len=Math.hypot(x,z)||1;
    frame(x+x/len*7*ratio+2,3.6,z+z/len*7*ratio,x*.72,1.5,z*.72)
   }
-  if(t>=63&&m.door)openings.set(m.door.o.id,true);
-  const inside=t>64&&t<76;
+  const bubble=$('remark');bubble.hidden=true;
+  if(action==='inspect'){
+   if(dt>=2.8&&dt<4.12){const tick=k*10+Math.floor((dt-2.8)*2);if(tick!==m.tick){m.tick=tick;knockSound()}}
+   const zoom=smooth(dt/.85)*smooth((7-dt)/.85);
+   const eye=local.localToWorld(V(x-2.65*ratio*Math.cos(face)-.72*Math.sin(face),1.58,z+2.65*ratio*Math.sin(face)-.72*Math.cos(face)));
+   const toward=local.localToWorld(V(x,1.23,z));
+   camera.position.lerp(eye,zoom);camera.lookAt(toward);
+  }
+  if(t>=68&&m.door)openings.set(m.door.o.id,true);
+  const inside=t>69&&t<81;
   if(inside!==m.inside){m.inside=inside;api.changeView(inside?1:3,false);status('Идрисов · '+chapter)}
   if(inside)frame(x+2,7*ratio,z+3,x,.7,z);
-  if(t>=77)frame(x+.32,1.61,z+1.62*ratio,x,1.41,z);
-  if(t>=80)finish()
+  if(t>=82)frame(x+.32,1.61,z+1.98*ratio,x,1.41,z);
+  if(action&&dt>.45&&t1-t>.35){
+   bubble.hidden=false;
+   bubble.textContent=action==='inspect'?quotes[side][dt>3.5?1:0]:action==='wave'?'Наши мастера могут гордиться таким домом!':inside?'Как пахнет деревом! Сразу узнаю наш брус.':'Красиво собрали! Сразу видна рука наших мастеров.';
+   camera.updateMatrixWorld();const pt=local.localToWorld(V(x,1.95,z)).project(camera);
+   const edge=bubble.offsetWidth/2+8;
+   bubble.style.left=Math.max(edge,Math.min(stage.clientWidth-edge,(pt.x+1)*stage.clientWidth/2))+'px';
+   bubble.style.top=Math.max(bubble.offsetHeight+10,(1-pt.y)*stage.clientHeight/2)+'px';
+   bubble.style.opacity=Math.min(smooth((dt-.45)/.21),smooth((t1-t-.35)/.21))
+  }
+  if(t>=85)finish()
  }
  function finish(){
+  $('remark').hidden=true;
   const m=movie;movie=null;
   if(!m.visit){
    if(!m.captured){movie=m;film(14+Math.max(0,family.length-3)*.49);movie=null}

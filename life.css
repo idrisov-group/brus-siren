@@ -28,3 +28,23 @@ body.living .lifeBar{left:8px;right:8px;max-width:none;top:8px}
 body.movie .lifeBar{justify-content:flex-end}
 body.sweep #view{cursor:crosshair}
 @media(max-width:760px){.scene-title{display:none}.lifeBar{max-width:100%;top:6px;right:6px}.lifeBar button,.lifeCmd button{font-size:11px;padding:7px;min-height:34px}.lifeCmd{top:96px}.life{padding:16px}.life .person{gap:4px}.life .person select{padding:7px 3px}.lifeBar{gap:3px}}
+
+#paneList{position:absolute;top:74px;left:14px;z-index:4;background:#fffafd;color:#472446;padding:10px;border:1px solid #dbccdc;border-radius:12px;font:inherit;max-width:90%}
+#moveIn{position:relative;display:grid;place-items:center;padding:7px 11px}
+#moveIn:is(:hover,:focus-visible)::after{content:attr(data-tip);position:absolute;top:115%;right:-32px;pointer-events:none;opacity:0;animation:hint .15s 2s forwards;border-radius:14px;padding:12px;color:white;background:#301939ed;width:min(215px,60vw);font-size:13px;line-height:1.45;white-space:normal}
+#kin{width:min(770px,95vw);max-height:92dvh;box-sizing:border-box}
+#kinTabs,.kinAdd{display:flex;gap:7px;overflow:auto;padding-block:9px}
+#kinTabs button{flex:none;white-space:nowrap}
+#kinTabs button[aria-pressed=true]{background:#562a51;color:white}
+.kinGrid{display:grid;grid-template-columns:38% 1fr;gap:20px}
+.kinView{background:radial-gradient(ellipse at 50% 40%,#fff5e7,#e9d9e8);border-radius:20px;text-align:center;padding:9px;align-self:start;position:sticky;top:0}
+#kinCanvas{display:block;position:static;width:100%;height:min(40vh,370px);background:none}
+#turnKin{display:block;width:90%;margin:5px auto;accent-color:#763967}
+#kinFields{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
+#kinFields label{display:flex;flex-direction:column;align-items:start;min-width:0;color:#765873;font-size:13px;gap:4px;padding:0}
+#kinFields :is(select,input){box-sizing:border-box;width:100%;height:35px;padding:5px;font-size:14px}
+#kinFields input[type=checkbox]{width:22px;accent-color:#542c54}
+#dropKin{color:#8a4256;background:transparent;margin-top:6px}
+#remark{position:absolute;transform:translate(-50%,-100%);background:#fffaf3;color:#38243a;box-shadow:0 6px 28px #27163244;pointer-events:none;z-index:4;width:min(218px,65%);padding:12px 16px;border-radius:18px;line-height:1.35;font-size:14px;font-weight:600}
+#remark:after{content:'';position:absolute;left:48%;bottom:-9px;border:10px solid transparent;border-top-color:#fffaf3;border-bottom:0}
+@media(max-width:620px){.kinGrid{grid-template-columns:36% 1fr;gap:10px}#kinFields{grid-template-columns:1fr}#kinCanvas{height:230px}.kinView{padding:3px}#zoomKin{font-size:11px;padding:6px}#kin footer{position:sticky;bottom:0;background:#fffafd}#paneList{top:56px}}
