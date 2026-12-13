@@ -116,7 +116,7 @@ const spectacles=new T.TorusGeometry(1,.069,6,32),skirt=new T.CylinderGeometry(.
 const cuts=new Map();
 function cut(key,rings){
  if(cuts.has(key))return cuts.get(key);
- const vertices=[],indices=[],n=32;
+ const vertices=[],indices=[],uv=[],n=48;
  const spline=new T.CatmullRomCurve3(rings.map(([y,x,z])=>V(x,y,z)),false,'catmullrom',.34);
  const steps=3*(rings.length-1);
  for(let j=0;j<=steps;j++){
@@ -124,13 +124,36 @@ function cut(key,rings){
   for(let i=0;i<n;i++){
    const angle=i*2*Math.PI/n,s=Math.sin(angle),c=Math.cos(angle);
    const fold=1+.009*Math.sin(angle*10+y*8)+.006*Math.cos(angle*6-y*14);
-   vertices.push(s*x*fold,y,c*z*fold);
+   vertices.push(s*x*fold,y,c*z*fold);uv.push(.5+s*.49,y);
    if(j){const a=j*n+i,b=j*n+(i+1)%n;indices.push(a-n,b-n,a,a,b-n,b)}
   }
  }
  const geo=new T.BufferGeometry();
  geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));geo.setIndex(indices);geo.computeVertexNormals();
+ geo.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
  cuts.set(key,geo);return geo
+}
+let weave;
+function garment(mesh,finish){
+ if(!weave){
+  const pixels=new Uint8Array(128*128*4);
+  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+   const value=245+((x+y)%4===0?6:-3)+Math.floor(4*Math.sin(x*63+y*27));
+   pixels.set([value,value,value,255],4*(128*y+x))
+  }
+  weave=new T.DataTexture(pixels,128,128);
+  weave.wrapS=weave.wrapT=T.RepeatWrapping;
+  weave.generateMipmaps=true;weave.minFilter=T.LinearMipmapLinearFilter;weave.magFilter=T.LinearFilter;
+  weave.needsUpdate=true
+ }
+ const id='cloth-'+mesh.material.color.getHex()+'-'+finish;
+ if(!inks.has(id)){
+  const mat=mesh.material.clone();
+  mat.map=mat.bumpMap=weave;mat.bumpScale=.002;
+  mat.roughness=finish==='biker'?.39:finish==='gown'?.48:finish==='jeans'?.93:.8;
+  inks.set(id,mat)
+ }
+ mesh.material=inks.get(id)
 }
 function dressAvatar(body,head,p,hip,shoulder,k,r,skin,legs,arms){
  const {female,coat:top='jumper',lower='jeans',hat='none',shoe='trainers',color,pants,shoes,hatColor=color}=p;
@@ -140,7 +163,7 @@ function dressAvatar(body,head,p,hip,shoulder,k,r,skin,legs,arms){
  const height=shoulder-hip,thick=heavy?1.18:1;
  const rings=[[-.07,0,0],[-.068,pelvis,.067],[.07,pelvis,.072],[.27,waist,.063],[.38,waist,.061],[.68,shoulders*.92,.079],[.84,shoulders,.075],[.99,shoulders,.057],[1.052,shoulders*.76,.047],[1.118,.04,.038],[1.12,0,0]];
  const torso=cut('torso'+[waist,shoulders,pelvis],rings);
- part(body,color,0,hip,0,1,height,thick,torso);
+  garment(part(body,color,0,hip,0,1,height,thick,torso),top);
  part(body,skin,0,shoulder+.044,0,.073,.096,.072,tube);
  const collar=top==='turtle'||heavy?.052:.016;
  part(body,top==='sailor'?white:color,0,shoulder+.028,0,.094,collar,.09,tube);
@@ -171,7 +194,7 @@ function dressAvatar(body,head,p,hip,shoulder,k,r,skin,legs,arms){
   const length=top==='gown'||lower==='long'?.449:top==='parka'?.137:top==='coat'?.31:.234;
   const hem=top==='gown'?.205:top==='trench'?.155:.144;
   const cloth=dress||heavy||top==='robe'?color:pants;
-  part(body,cloth,0,hip,0,1,length,1,cut('hem'+hem,[[-1,0,0],[-.998,hem,.113],[-.45,.133,.096],[0,.118,.085],[.2,.107,.071],[.21,0,0]]));
+  garment(part(body,cloth,0,hip,0,1,length,1,cut('hem'+hem,[[-1,0,0],[-.998,hem,.113],[-.45,.133,.096],[0,.118,.085],[.2,.107,.071],[.21,0,0]])),top);
   band(hip+.047,.111,.077,.016,top==='gown'?button:top==='robe'?color:black)
  }
  for(const sign of [-1,1]){
@@ -180,12 +203,12 @@ function dressAvatar(body,head,p,hip,shoulder,k,r,skin,legs,arms){
   arms.push([arm,fore]);legs.push([leg,shin]);
   const short=lower==='shorts',loose=['sleep','cargo','formal'].includes(lower),tight=lower==='leggings';
   const width=loose?1.12:tight?.91:1;
-  part(leg,pants,0,0,0,width,(hip-k)*(short?.84:1),width,cut('upperLeg',[[-1.06,0,0],[-1.02,.041,.043],[-.64,.047,.055],[-.27,.055,.065],[-.04,.056,.066],[.12,.04,.046],[.13,0,0]]));
+  garment(part(leg,pants,0,0,0,width,(hip-k)*(short?.84:1),width,cut('upperLeg',[[-1.06,0,0],[-1.02,.041,.043],[-.64,.047,.055],[-.27,.055,.065],[-.04,.056,.066],[.12,.04,.046],[.13,0,0]])),lower);
   if(lower==='cargo')part(leg,pants,.05*sign,-.12,0,.021,.086,.089);
   const fabric=short?skin:pants;
   ball(leg,fabric,0,k-hip,0,.041,.042,.044);
   if(short)part(leg,skin,0,(k-hip)*.91,0,.082,.06,.088,tube);
-  part(shin,fabric,0,0,0,width,k,width,cut('calf'+loose,[[-.88,0,0],[-.875,loose?.041:.031,.037],[-.63,loose?.04:.033,.039],[-.29,.044,.051],[-.1,.039,.042],[.015,.04,.043],[.02,0,0]]));
+  if(!short)garment(part(shin,fabric,0,0,0,width,k,width,cut('calf'+loose,[[-.88,0,0],[-.875,loose?.041:.031,.037],[-.63,loose?.04:.033,.039],[-.29,.044,.051],[-.1,.039,.042],[.015,.04,.043],[.02,0,0]])),lower);
   if(lower==='joggers')part(shin,pants,0,-k*.81,0,.071,.033,.077,tube);
   if(top==='track')part(leg,white,sign*.046,-.1,.026,.008,.18,.009);
   const boot=shoe==='high'?.175:shoe==='boots'?.087:.048;
@@ -195,10 +218,10 @@ function dressAvatar(body,head,p,hip,shoulder,k,r,skin,legs,arms){
   if(shoe==='trainers')for(let j=0;j<3;j++)part(shin,white,0,-k+.062-j*.004,.038+j*.012,.049,.004,.006);
   if(shoe==='heels')part(shin,black,0,-k+.02,-.032,.023,.04,.023,tube);
   const shortSleeve=['tee','sailor','dress','gown'].includes(top),sleeveTone=shortSleeve?skin:color;
-  part(arm,color,0,0,0,thick,shortSleeve?.093:.155,thick,cut('upperArm',[[-1.06,0,0],[-1.04,.034,.037],[-.48,.039,.048],[0,.041,.052],[.14,.031,.041],[.2,.008,.014],[.21,0,0]]));
+  garment(part(arm,color,0,0,0,thick,shortSleeve?.093:.155,thick,cut('upperArm',[[-1.06,0,0],[-1.04,.034,.037],[-.48,.039,.048],[0,.041,.052],[.14,.031,.041],[.2,.008,.014],[.21,0,0]])),top);
   if(shortSleeve)part(arm,skin,0,-.127,0,.06,.075,.066,tube);
   ball(fore,sleeveTone,0,0,0,.032*thick,.034,.035*thick);
-  part(fore,sleeveTone,0,0,0,thick,.128,thick,cut('foreArm',[[-1,0,0],[-.99,.022,.024],[-.65,.026,.032],[-.21,.033,.037],[0,.032,.033],[.02,0,0]]));
+  if(!shortSleeve)garment(part(fore,sleeveTone,0,0,0,thick,.128,thick,cut('foreArm',[[-1,0,0],[-.99,.022,.024],[-.65,.026,.032],[-.21,.033,.037],[0,.032,.033],[.02,0,0]])),top);
   if(!shortSleeve)part(fore,top==='track'||top==='pj'||formal?white:color,0,-.118,0,.053*thick,.019,.058*thick,tube);
   ball(fore,skin,0,-.142,0,.018,.031,.025);
   for(let j=0;j<4;j++)ball(fore,skin,0,-.168,.011*j-.017,.009,.019-Math.abs(j-1)*.002,.006);
@@ -587,8 +610,9 @@ export function createLife(api){
   if(!$('kin').open)return;
   if(!preview){
    const r=new T.WebGLRenderer({canvas:$('kinCanvas'),antialias:true,alpha:true}),sc=new T.Scene(),cam=new T.PerspectiveCamera(28,1,.01,18);
-   const key=new T.DirectionalLight(0xfff2dd,2.1);key.position.set(2,4,4);
-   sc.add(new T.HemisphereLight(0xfffaff,0xffd8da,1.85),key);
+   const key=new T.DirectionalLight(0xfff2dd,2.1);key.position.set(3,4,3);
+   const rim=new T.DirectionalLight(0xcde9ff,1.65);rim.position.set(-3,2,-3);
+   sc.add(new T.HemisphereLight(0xfffaff,0xffd8da,1.42),key,rim);
    preview={r,sc,cam,model:group(sc)}
   }
   const {r,sc,cam,model}=preview,cv=r.domElement;

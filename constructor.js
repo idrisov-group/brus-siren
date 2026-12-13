@@ -142,7 +142,7 @@ controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
 controls.target.set(0, state.floorIndex * FLOOR_RISE + 1.5, 0);
 function frameHouse() {
   const distance = Math.min(36, Math.max(key==="fog"?26:21, (key==="fog"?23:19) / Math.max(0.52, canvas.clientWidth / canvas.clientHeight)));
-  camera.position.set(0.38, 0.71, 0.59).normalize().multiplyScalar(distance).add(controls.target);
+  camera.position.set(0.38, state.archive ? 0.44 : 0.71, 0.59).normalize().multiplyScalar(distance).add(controls.target);
   controls.update();
 }
 frameHouse();
@@ -156,7 +156,7 @@ scene.add(sun);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 sun.castShadow = true;
-const shadowSize = innerWidth < 800 ? 1024 : 2048;
+const shadowSize = Math.min(renderer.capabilities?.maxTextureSize||3072,innerWidth < 800 ? 1536 : 3072);
 sun.shadow.mapSize.set(shadowSize,shadowSize);
 Object.assign(sun.shadow.camera, {left:-14,right:14,top:14,bottom:-14});
 sun.shadow.normalBias = 0.012;
@@ -348,7 +348,7 @@ function furnitureGroup(item, base, exporting = false) {
   }
 
   const honey = mat(0xeec49a);
-  const plum = mat(0x724569);
+  const plum = mat(0x563f36,{map:details?.timber||null});
   const cream = mat(0xfff8fd);
   const blush = mat(0xffc2e4);
   const violet = mat(0xcb82a4);
@@ -465,6 +465,14 @@ function furnitureGroup(item, base, exporting = false) {
   return tag(group, { type: "furniture", id: item.id });
 }
 
+function windowFinish(){
+  const night=lightMode==='night';
+  return mat(night?0xd69354:0x447189,{
+    envMap:details?.reflections||null,envMapIntensity:night?.42:1.35,
+    emissive:night?0xffa549:0,emissiveIntensity:1.35,metalness:.66,
+    transparent:true,opacity:night?.8:showExterior?.74:.37,roughness:.078,depthWrite:false
+  })
+}
 function wallGroup(wall, base, exporting = false) {
   const group = new THREE.Group();
   group.position.set(wall.x1, 0, wall.z1);
@@ -492,10 +500,10 @@ function wallGroup(wall, base, exporting = false) {
   }
   if (len - cursor > 0.02) spans.push([cursor, len, 0, WALL_H]);
   const style = archiveLayouts.find(model => model.id === state.archive);
-  const wood = mat(style?.siding || 0xeec49a, { map: details?.timber || null });
+  const wood = mat(style?.siding || 0xeec49a, { map:details?.timber||null,bumpMap:details?.timber||null,bumpScale:.016,roughness:.83 });
   for (const [a, b, y0, y1] of spans) {
     const mesh = addBox(group, b - a, y1 - y0, WALL_T, (a + b) / 2, base + (y0 + y1) / 2, 0, wood.clone());
-    if(y0===0) addBox(group,b-a,.14,WALL_T+.026,(a+b)/2,base+.128,0,mat(0xf3e3cd)).userData.trim=true;
+    if(y0===0) addBox(group,b-a,.14,WALL_T+.026,(a+b)/2,base+.128,0,mat(base?style?.siding||0xd6b294:0x554e48)).userData.trim=true;
     mesh.userData.cutaway = true;
 
     const uv = mesh.geometry.attributes.uv;
@@ -507,7 +515,7 @@ function wallGroup(wall, base, exporting = false) {
     const hinge = new THREE.Group();
     hinge.position.set(hole.a, 0, 0);
     if (hole.opening.kind === "door") {
-      const door = addBox(hinge, hole.opening.width * 0.92, DOOR_H, 0.05, hole.opening.width * 0.46, base + DOOR_H / 2, 0, mat(0x724569));
+      const door = addBox(hinge, hole.opening.width * 0.92, DOOR_H, 0.05, hole.opening.width * 0.46, base + DOOR_H / 2, 0, mat(0x563f36,{map:details?.timber||null}));
       const brass = mat(0xbb8960,{roughness:.38,metalness:.5});
       addBox(hinge,.13,.028,.055,hole.opening.width*.74,base+1.04,.043,brass);
       addBox(hinge,.026,.028,.055,hole.opening.width*.8,base+1.04,-.043,brass);
@@ -522,7 +530,7 @@ function wallGroup(wall, base, exporting = false) {
       const pane=new THREE.Shape();
       pane.moveTo(0,0);pane.lineTo(width,0);pane.lineTo(width,h(width));pane.lineTo(0,h(0));pane.closePath();
       const glass=new THREE.Mesh(new THREE.ExtrudeGeometry(pane,{depth:.016,bevelEnabled:false}),
-        mat(0x80abc3,{emissive:lightMode==="night"?0xffb45a:0,emissiveIntensity:1.8,transparent:true,opacity:lightMode==="night"?.76:.38,roughness:.1,depthWrite:false}));
+        windowFinish());
       glass.position.set(0,bottom,-.008);hinge.add(glass);
       if(dl||dr){
         const cap=new THREE.Shape();
@@ -600,9 +608,9 @@ function addRoof(parent, bounds, y) {
   const rise=flatTop?0:Math.min(shed?2:3.35,b*(shed ? .43:.64));
   const metal=new THREE.Color(style?.roof||0x404759);
   const finishes=[
-    mat(metal,{roughness:.51,metalness:.19}),
+    mat(metal,{map:details?.steel||null,bumpMap:details?.steel||null,bumpScale:.012,envMap:details?.reflections||null,envMapIntensity:.86,roughness:.32,metalness:.63}),
     mat(metal.clone().multiplyScalar(.54),{roughness:.46,metalness:.22}),
-    mat(metal.clone().multiplyScalar(1.32),{roughness:.4,metalness:.2}),
+    mat(metal.clone().multiplyScalar(1.42),{envMap:details?.reflections||null,roughness:.27,metalness:.62}),
     mat(0xb68157),mat(style?.siding||0xe7b983),mat(0x282531)
   ];
   // Batch the folded sheets and trim by finish, even on a large footprint.
@@ -687,6 +695,14 @@ function addRoof(parent, bounds, y) {
     if(!coords.length)return;
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute("position",new THREE.Float32BufferAttribute(coords,3));
+    if(i===0){
+      const uv=[];
+      for(let j=0;j<coords.length;j+=9){
+        const along=Math.abs(coords[j]-coords[j+3])>=Math.abs(coords[j+2]-coords[j+5]);
+        for(let k=j;k<j+9;k+=3)uv.push(coords[k+(along?0:2)]/1.88,coords[k+(along?2:0)]/2.5);
+      }
+      geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
+    }
     geometry.computeVertexNormals();
     finishes[i].side=THREE.DoubleSide;
     const mesh=new THREE.Mesh(geometry,finishes[i]);
@@ -781,7 +797,7 @@ function addFloorSlab(parent, bounds, base, below, exporting) {
    const frame=new THREE.Group();parent.add(frame);if(!exporting)wallMeshes.push(frame);frame.position.set(x,base-thickness/2,z);
    frame.rotation.y=yawForLocalXAlong(wall.x2-wall.x1,wall.z2-wall.z1);
    const trim=mat(o.windowType==='baseBlack'?0x272831:0xf7f5ee);
-   addBox(frame,w,thickness,.018,0,0,0,mat(0x80abc3,{transparent:true,opacity:.4,depthWrite:false}));
+   addBox(frame,w,thickness,.018,0,0,0,windowFinish());
    for(const u of [-1,1])addBox(frame,.065,thickness,.135,u*(w/2-.032),0,0,trim);
    if(o.windowType==='baseGlass')addBox(frame,.065,thickness,.135,0,0,0,trim);
    const hx=horizontal?w/2:.14,hz=horizontal?.14:w/2;
@@ -842,13 +858,22 @@ function rebuild() {
   ground.material.side = THREE.DoubleSide;
   world.add(ground);
   ground.receiveShadow = true;
-  const deck = new THREE.Mesh(new THREE.PlaneGeometry(LOT_W, LOT_D), mat(showExterior ? (palette?.ground || 0xc4ded2) : 0xc4ded2));
+  const deck = new THREE.Mesh(new THREE.PlaneGeometry(LOT_W, LOT_D), mat(showExterior ? (palette?.ground || 0xc4ded2) : 0xc4ded2,{map:showExterior?details?.lawn||null:null,roughness:1}));
   deck.rotation.x = -Math.PI / 2;
   deck.position.y = 0.02;
   deck.material.side = THREE.DoubleSide;
   deck.receiveShadow = true;
   world.add(deck);
   if (!showExterior) addGrid();
+  if(showExterior&&details){
+    // The lawn and ground share the same coordinates at the lot boundary.
+    const pad=boundsOf(state.floors[0].walls);
+    if(pad){
+      const w=pad.maxX-pad.minX,d=pad.maxZ-pad.minZ;
+      const occlusion=new THREE.Mesh(new THREE.PlaneGeometry(w+1.7,d+1.7),new THREE.MeshBasicMaterial({map:details.shade,transparent:true,depthWrite:false,opacity:.74}));
+      occlusion.rotation.x=-Math.PI/2;occlusion.position.set((pad.minX+pad.maxX)/2,.027,(pad.minZ+pad.maxZ)/2);world.add(occlusion)
+    }
+  }
   addStructure(world);
   world.updateMatrixWorld(true);
   pickRoot = world;life?.sync();
@@ -1884,8 +1909,9 @@ window.__build = {
   walls: () => floor().walls.map((wall) => [wall.x1, wall.z1, wall.x2, wall.z2]),
 };
 
-function frame() {
+function frame(t=0) {
   requestAnimationFrame(frame);
+  if(!reduced)details?.tick(t);
   if(!flat&&controls.enabled) controls.update();
   if(!flat)life.tick();
   if(!flat) applyCutaway();
