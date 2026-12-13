@@ -612,7 +612,7 @@ export function createLife(api){
   boss.pose(moving?'walk':t>=77?'wave':['think','tap','look'][k%3],clock);
   if(t>6.4&&t<10){
    const pull=smooth((t-8.65)/1.35);
-   frame(x+.56+1.44*pull,1.67+1.93*pull,z-(1.55+1.1*pull)*ratio,x,1.43,z)
+   frame(x+.48+1.75*pull,1.66+.42*pull,Math.max(d+.88,z-1.52*ratio),x,1.43-.22*pull,z)
   }
   if(t>=10){
    let len=Math.hypot(x,z)||1;
