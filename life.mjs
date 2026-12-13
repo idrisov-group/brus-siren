@@ -1,3 +1,4 @@
+import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import * as T from "three";
 import {planRoute} from "./routes.mjs";
 const V=(...p)=>new T.Vector3(...p), clamp=v=>Math.min(1,Math.max(0,v)),smooth=t=>clamp(t)**2*(3-2*clamp(t)),mix=(a,b,t)=>a+(b-a)*t;
@@ -13,6 +14,41 @@ function ball(g,c,x,y,z,w,h,d){return part(g,c,x,y,z,w,h,d,orb)}
 const sizes={baby:[.225,.455,.718,.74],child:[.272,.539,.78,1.18],teen:[.277,.53,.787,1.52],young:[.28,.519,.794,1.73],old:[.283,.523,.789,1.62]};
 // Key poses sampled by phase from En3D StandardWalk (36 frames), slowed for indoor walking.
 const stride=[0,.47,.92,.78,.43,.08,-.34,-.8,-1,-.83,-.45,-.12];
+// Keep one reusable rig. Reparent only when the same inspection is still active.
+let visitorLoad;
+function loadVisitor(){
+ if(!visitorLoad)visitorLoad=new GLTFLoader().loadAsync('./visitor-13.glb').then(({scene:root})=>{
+  const bones={};
+  root.traverse(o=>{
+   if(o.isBone)bones[o.name]=o;
+   if(o.isMesh){
+    o.castShadow=true;o.receiveShadow=false;o.frustumCulled=false;
+    const mat=o.material;
+    if(mat.name.endsWith('_Likeness')){
+     mat.emissiveMap=mat.map;mat.emissive.setRGB(.42,.39,.36);
+    }
+    if(mat.name.endsWith('_Catchlight'))mat.emissive.setRGB(.6,.6,.6);
+   }
+  });
+  for(const key of ['head','spine_02','pelvis','thigh_l','thigh_r','calf_l','calf_r','upperarm_l','upperarm_r','lowerarm_l','lowerarm_r'])
+   if(!bones[key])throw Error('Missing joint '+key);
+  return {root,pose(action,t){
+   const walk=action==='walk',think=action==='think',wave=action==='wave',tap=action==='tap';
+   const phase=t*5.95,swing=walk?Math.sin(phase):0;
+   bones.pelvis.position.y=.9+(walk?.032*Math.abs(swing):.004*Math.sin(2*t));
+   bones.spine_02.rotation.y=swing*.09;
+   bones.head.rotation.set(think?.14:wave?0:-.08,Math.sin(t*1.6)*(action==='look'?.52:.09),think?.09:0);
+   for(const side of ['l','r']){
+    const sign=side==='l'?1:-1,reach=side==='r',step=sign*swing;
+    bones['thigh_'+side].rotation.x=-step*.43-(tap&&reach?.09*(1+Math.sin(t*6)):0);
+    bones['calf_'+side].rotation.x=walk?.58*Math.max(0,sign*Math.cos(phase)):0;
+    bones['upperarm_'+side].rotation.set(reach&&wave?-1.25:reach&&think?-.46:step*.31,0,sign*(reach&&wave?.78:.045));
+    bones['lowerarm_'+side].rotation.set(reach&&wave?-1.33:reach&&think?-1.88:-.08-Math.abs(step)*.13,0,reach&&wave?.32*Math.sin(t*6):reach&&think?.64:0);
+   }
+  }};
+ }).catch(error=>{visitorLoad=null;throw error});
+ return visitorLoad
+}
 function person(parent,p){
  const {age,female,color,boss,driver}=p,[k,hip,shoulder,h]=sizes[age],suit=boss||driver,
  skin=boss?0xb97552:0xe6a67f,hair=age==='old'?0xbeb7ac:boss?0x291c19:female?0x593328:0x382625,
@@ -482,12 +518,21 @@ export function createLife(api){
   movie={visit,back,local,w,d,entry,door,angle,car,time:0,captured:false,inside:false};
   if(visit){
    movie.boss=person(local,{boss:true,color:0x20202a,age:'young'});
+   const inspection=movie;
+   loadVisitor().then(model=>{
+    if(movie!==inspection)return;
+    const old=inspection.boss.root;
+    model.root.visible=old.visible;
+    model.root.position.copy(old.position);model.root.rotation.copy(old.rotation);
+    local.remove(old);local.add(model.root);inspection.boss=model;
+   }).catch(error=>console.warn('Резервный персонаж осмотра',error));
    movie.driver=person(local,{driver:true,color:0x30384b,age:'young'});
   }else for(let a of family)local.add(a.root);
   fill.visible=true;
   fill.position.set(Math.sin(angle)*7,6,Math.cos(angle)*7);
   bar();film(0);status(visit?'Идрисов · осмотр дома':'Новоселье')
  }
+ $('visit').addEventListener('pointerenter',()=>loadVisitor().catch(()=>{}),{once:true});
  $('visit').onclick=()=>start(true);
  $('skip').onclick=()=>{if(!movie.visit&&!movie.captured)film(14+Math.max(0,family.length-3)*.49);finish()};
  function takePhoto(){
@@ -563,9 +608,12 @@ export function createLife(api){
   boss.root.visible=t>=5;
   const path=[[5,-1.06,road-1.64],[10,0,d+2],[12,0,d+2],[17,w+1.6,d+1.6],[21,w+1.6,d+1.6],[29,w+1.6,-d-1.6],[33,w+1.6,-d-1.6],[42,-w-1.6,-d-1.6],[46,-w-1.6,-d-1.6],[54,-w-1.6,d+1.6],[57,-w-1.6,d+1.6],[63,entry,d+1],[65,entry,d-.5],[68,entry*.5,0],[72,entry*.5,0],[75,entry,d-.5],[77,entry,d+1],[80,entry,d+1]];
   const k=Math.max(1,path.findIndex(a=>a[0]>=Math.min(t,80))),[t0,x0,z0]=path[k-1],[t1,x1,z1]=path[k],s=smooth((t-t0)/(t1-t0)),x=mix(x0,x1,s),z=mix(z0,z1,s),moving=x0!==x1||z0!==z1;
-  boss.root.position.set(x,.016,z);boss.root.rotation.y=moving?Math.atan2(x1-x0,z1-z0):t>=77?0:Math.atan2(-x,-z);
+  boss.root.position.set(x,.016,z);boss.root.rotation.set(0,moving?Math.atan2(x1-x0,z1-z0):t>=77?0:Math.atan2(-x,-z),0);
   boss.pose(moving?'walk':t>=77?'wave':['think','tap','look'][k%3],clock);
-  if(t>6.4&&t<10)frame(5.6*ratio,2.05,z+3.2*ratio,x,1.15,z);
+  if(t>6.4&&t<10){
+   const pull=smooth((t-8.65)/1.35);
+   frame(x+.56+1.44*pull,1.67+1.93*pull,z-(1.55+1.1*pull)*ratio,x,1.43,z)
+  }
   if(t>=10){
    let len=Math.hypot(x,z)||1;
    frame(x+x/len*7*ratio+2,3.6,z+z/len*7*ratio,x*.72,1.5,z*.72)
@@ -574,7 +622,7 @@ export function createLife(api){
   const inside=t>64&&t<76;
   if(inside!==m.inside){m.inside=inside;api.changeView(inside?1:3,false);status('Идрисов · '+chapter)}
   if(inside)frame(x+2,7*ratio,z+3,x,.7,z);
-  if(t>=77)frame(x+1,1.6,z+4*ratio,x,1.2,z);
+  if(t>=77)frame(x+.32,1.61,z+1.62*ratio,x,1.41,z);
   if(t>=80)finish()
  }
  function finish(){
@@ -587,6 +635,7 @@ export function createLife(api){
     residents.attach(a.root);a.root.visible=true;a.pose('idle',0);a.wait=i*.35;
    })
   }
+  if(m.visit)m.boss.root.removeFromParent();
   fill.visible=false;scene.remove(m.local);mode='live';
   if(m.visit&&m.back==='build')leave();else enter();
   if(m.visit){
