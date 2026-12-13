@@ -295,13 +295,13 @@ export function mountInteriorLibraries({catalog,symbols,setStatus,arm,specs,THRE
   let filter="";
   const kits=$("[aria-label='Набор Polyfork']");
   for(const name of [...new Set(polyfork.map(i=>i.kit))].sort())kits.add(new Option(name,name));
-  const tabs=[["all","Все источники"],["liked","♥ Избранное"],["basic","Сирень"],["sweethome","Sweet Home"],["polyfork","Polyfork"],["ladybug","Дома"]];
+  const tabs=[["all","Все источники"],["series","Новая мебель"],["liked","♥ Избранное"],["basic","Сирень"],["sweethome","Sweet Home"],["polyfork","Polyfork"],["ladybug","Дома"]];
   let likes=new Set(),page=0,pack="all",choose=arm,version=0,renderer;
   try{likes=new Set(JSON.parse(localStorage.getItem("siren-favorites")||"[]"))}catch{}
-  const keys=[...new Set(["tv",...Object.keys(specs).filter(k=>!specs[k].pack||k.startsWith("sh:")),...STARTERS.map(id=>"pf:"+id),...Object.keys(specs)])].filter(k=>specs[k]);
+  const keys=[...new Set(["tv",...Object.keys(specs).filter(k=>!specs[k].pack&&!specs[k].series),...Object.keys(specs).filter(k=>specs[k].series).slice(0,24),...Object.keys(specs).filter(k=>k.startsWith("sh:")),...STARTERS.map(id=>"pf:"+id),...Object.keys(specs)])].filter(k=>specs[k]);
   const entries=keys.map(k=>{
     const spec=specs[k], en=sweethome.find(m=>"sh:"+m.id===k)?.en||"";
-    const category=groups.find(([,r])=>r.test(spec.name+" "+en))?.[0]||"Прочее";
+    const category=spec.category||groups.find(([,r])=>r.test(spec.name+" "+en))?.[0]||"Прочее";
     return {k,spec,en,category};
   });
   function renderPreview(obj) {
@@ -332,15 +332,42 @@ export function mountInteriorLibraries({catalog,symbols,setStatus,arm,specs,THRE
       job().finally(()=>{active--;pump()});
     }
   }
+  const sets=document.createElement('div');
+  sets.className='lib-filters';
+  kits.before(sets);
+  function seriesFilter(field,label){
+    const sel=document.createElement('select');sel.add(new Option(label,''));
+    sel.setAttribute('aria-label',label);
+    for(const value of new Set(entries.map(e=>e.spec[field]).filter(Boolean)))sel.add(new Option(value,value));
+    sets.append(sel);
+    sel.onchange=()=>{page=0;draw()};
+    return sel
+  }
+  const style=seriesFilter('series','Все стили'),type=seriesFilter('type','Все виды мебели');
   function draw(){
+    sets.style.display=pack==='series'?'flex':'none';
+    for(const opt of type.options)opt.hidden=!!(opt.value&&filter&&!entries.some(e=>e.spec.type===opt.value&&e.category===filter));
+    if(type.selectedOptions[0]?.hidden)type.value='';
+
     const token=++version;
     queue=[];
     for(const b of $(".lib-tabs").children)b.setAttribute("aria-pressed",String(b.dataset.category===filter));
     kits.hidden=pack!=="polyfork";
     const q=search.value.trim().toLowerCase();
     const found=entries.filter(({k,spec,en,category})=>
-      (pack==="all"||(pack==="liked"?likes.has(k):(spec.pack||"basic")===pack))&&
+      (pack==="all"||(pack==="liked"?likes.has(k):(spec.series?"series":spec.pack||"basic")===pack))&&
+      (pack!=="series"||(!style.value||spec.series===style.value)&&(!type.value||spec.type===type.value))&&
       (kits.hidden||!kits.value||kits.value===spec.kit)&&(!filter||category===filter)&&matches({...spec,id:k,en},q));
+    if(pack==="all" && !q){
+      // Mix local and downloaded furniture on every page, including category views.
+      const local=[],other=[];
+      for(const e of found)(e.spec.series?local:other).push(e);
+      found.length=0;
+      for(let i=0;i<Math.max(local.length,other.length);i++){
+        if(other[i])found.push(other[i]);
+        if(local[i])found.push(local[i]);
+      }
+    }
     const total=Math.max(1,Math.ceil(found.length/12));
     page=Math.max(0,Math.min(page,total-1));
     $(".lib-pages span").textContent=found.length+" "+(found.length%100>=11&&found.length%100<=14?"моделей":({1:"модель",2:"модели",3:"модели",4:"модели"}[found.length%10]||"моделей"))+" · "+(page+1)+" / "+total;
@@ -390,7 +417,7 @@ export function mountInteriorLibraries({catalog,symbols,setStatus,arm,specs,THRE
     pump();
   }
   for(const [key,title] of tabs)select.add(new Option(title,key));
-  select.onchange=()=>{pack=select.value;page=0;kits.value="";draw()};
+  select.onchange=()=>{pack=select.value;page=0;kits.value=style.value=type.value="";if(pack==="series"&&!entries.some(e=>e.spec.series&&e.category===filter))filter="";draw()};
   for(const [name,,icon] of [[""],...groups]){
     const tab=document.createElement("button");
     tab.dataset.category=name;
@@ -409,7 +436,7 @@ export function mountInteriorLibraries({catalog,symbols,setStatus,arm,specs,THRE
   }
   function show(kind,onChoose=arm,category=""){
     choose=onChoose;
-    pack=select.value="all";page=0;kits.value=search.value="";
+    pack=select.value="all";page=0;kits.value=style.value=type.value=search.value="";
     filter=category;
     sheet.showModal();draw();
     const activeTab=$('.lib-tabs [aria-pressed="true"]');
