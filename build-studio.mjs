@@ -6,6 +6,7 @@ const sources={
   '../utils/BufferGeometryUtils.js':read('vendor/utils/BufferGeometryUtils.js'),
   'three/addons/loaders/GLTFLoader.js':read('vendor/loaders/GLTFLoader.js'),
   'three/addons/loaders/OBJLoader.js':read('vendor/loaders/OBJLoader.js'),
+  './wardrobe.mjs':read('wardrobe.mjs'),
   './life.mjs':read('life.mjs'),
   './polyfork-interior.js':read('packs/polyfork-interior.js'),
   './sweethome.js':read('packs/sweethome.js'),

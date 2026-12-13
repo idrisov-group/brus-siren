@@ -48,3 +48,48 @@ body.sweep #view{cursor:crosshair}
 #remark{position:absolute;transform:translate(-50%,-100%);background:#fffaf3;color:#38243a;box-shadow:0 6px 28px #27163244;pointer-events:none;z-index:4;width:min(218px,65%);padding:12px 16px;border-radius:18px;line-height:1.35;font-size:14px;font-weight:600}
 #remark:after{content:'';position:absolute;left:48%;bottom:-9px;border:10px solid transparent;border-top-color:#fffaf3;border-bottom:0}
 @media(max-width:620px){.kinGrid{grid-template-columns:36% 1fr;gap:10px}#kinFields{grid-template-columns:1fr}#kinCanvas{height:230px}.kinView{padding:3px}#zoomKin{font-size:11px;padding:6px}#kin footer{position:sticky;bottom:0;background:#fffafd}#paneList{top:56px}}
+
+#kin{width:min(1020px,96vw);padding:22px 26px}
+#kinForm{display:grid;grid-template-columns:1fr auto;gap:10px 15px}
+#kinForm>h2{grid-column:1/-1;margin:0}
+#kinTabs,.kinAdd{min-width:0;align-items:center;padding:0}
+#kinTabs button,.kinAdd button{white-space:nowrap}
+.kinGrid,#kin footer,#kinError{grid-column:1/-1}
+.kinAdd{grid-column:2;grid-row:2}
+.kinGrid{grid-template-columns:32% minmax(0,1fr)}
+.kinView{background:radial-gradient(ellipse 39% 5% at 50% 78%,#82677a47,transparent),radial-gradient(ellipse at 50% 40%,#fffaf0,#ebdae8);padding:10px}
+#kinCanvas{height:clamp(275px,45vh,444px)}
+#kinFields{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 12px}
+#kinFields label{font-size:12px}
+#kinFields input[type=color]{cursor:pointer;padding:3px}
+#kinCategories,#kinSections,#kinRail{display:flex;gap:6px;scrollbar-width:thin;overflow-x:auto;scroll-snap-type:x proximity;padding:3px 0}
+#kinCategories{flex-wrap:wrap}
+#kinCategories button,#kinSections button,#kinTabs button{font-size:13px;padding:8px 11px;min-height:32px;box-shadow:none;background:#efe6ed;color:#593352;border:1px solid transparent;flex:none;scroll-snap-align:start}
+#kinCategories button[aria-pressed=true],#kinTabs button[aria-pressed=true]{background:#562a51;color:white}
+#kinSections button{background:transparent;font-size:12px;padding:4px 7px}
+#kinSections button[aria-pressed=true]{border-color:#945177;color:#782655}
+.railWrap{display:grid;grid-template-columns:26px minmax(0,1fr) 26px;align-items:center;gap:6px;margin:6px 0 12px}
+.railWrap>button{font-size:24px;padding:0;color:#783357;background:transparent;box-shadow:none}
+#kinRail button{flex:0 0 107px;scroll-snap-align:start;padding:3px 2px 7px;white-space:normal;font-size:12px;background:#f5edf2;border:2px solid transparent;color:#48283e;box-shadow:none}
+#kinRail canvas{display:block;position:static;width:99px;height:112px;margin:auto}
+#kinRail button[aria-pressed=true]{border-color:#8c386a;background:#fbe5ef}
+#kinRail button:hover{background:#f3dbe6}
+#kin button:active{transform:scale(.97)}
+#kinError:empty{display:none}
+#kin footer{margin:0;justify-content:flex-end}
+#kin footer button{flex:none}
+@media(max-width:700px){
+ #kin{padding:12px}#kinForm{display:flex;flex-direction:column;gap:8px}
+ .kinAdd{order:1}#kin footer,#kinError{order:2}
+ .kinGrid{display:flex;flex-direction:column;gap:7px}
+ .kinView{width:100%;box-sizing:border-box;position:relative;padding:0}
+ #kinCanvas{height:24vh}#turnKin{width:60%}#zoomKin{position:absolute;top:8px;right:8px}
+ #kinCategories{flex-wrap:nowrap}#kinFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #kinRail button{flex-basis:89px}#kinRail canvas{width:81px;height:92px}
+ #kinTabs{max-width:100%}
+}
+#kinRail button{display:flex;flex-direction:column;justify-content:flex-start;align-items:center;gap:4px}
+#kinRail canvas{flex:none;margin:0}
+#kinSections{scrollbar-width:thin}
+#kinForm{grid-template-columns:minmax(0,1fr) auto}
+#kinFields input[type=text],#kinFields input[type=number]{min-width:0}

@@ -23,9 +23,11 @@ export const archiveLayouts = [
   ...item,
   href: site + item.id + ".html",
   image: "./facade-"+item.photo.slice(0,2)+".webp",
-  levels: ["attic", "attic-porch", "sauna"].includes(item.profile) ? 2 : 1,
+  levels: ["attic", "attic-porch", "sauna","shed"].includes(item.profile) ? 2 : 1,
 }));
 
+const wideHome=archiveLayouts.find(m=>m.id==='m0825');
+archiveLayouts.push({...wideHome,id:'m0825-chalet',levels:2,name:'М-08-25 · Шале',description:'Вариант с антресолью и панорамой в два уровня по мотивам М-08-25.'});
 export function makeArchiveLayout(id) {
   const model = archiveLayouts.find(item => item.id === id);
   if (!model) return null;
@@ -104,12 +106,19 @@ export function makeArchiveLayout(id) {
       s0725:[W(.22,'tall'),D(.49),W(.78,'tall')],
       s0825:level?[W(.5)]:[D(.55)]
     };
-    const frontOpenings=fronts[id];
+    const chalet=id==='m0825-chalet'||id==='dk15';
+    const frontOpenings=id==='m0825-chalet'?
+      (level?[W(.405,'crownL'),W(.595,'crownR')]:[W(.1,'tall'),D(.25),W(.405,'baseGlass'),W(.595,'baseGlass'),W(.77,'tall'),D(.91)]):
+      id==='dk15'?(level?[W(.46,'crownHigh'),W(.62,'crownMid'),W(.78,'crownLow')]:[D(.19),W(.46,'baseBlack'),W(.62,'baseBlack'),W(.78,'baseBlack')]):fronts[id];
     partition(floor,-x,front,x,front,frontOpenings);
     partition(floor,x,front,x,back,[["window",.32],["window",.73]]);
     partition(floor,x,back,-x,back,[["window",.25],["window",.75]]);
     partition(floor,-x,back,-x,front,id==="dk65"&&!level?[D(.65),W(.29)]:[W(.45)]);
-    const divider = profile === "barn" ? -x*.40 : profile === "wide" ? x*.32 : x*.20;
+    if(chalet&&level){
+      item(floor,"bed",-x+1.3,back+1.4);
+      continue
+    }
+    const divider = chalet?-x*.32:profile === "barn" ? -x*.40 : profile === "wide" ? x*.32 : x*.20;
     partition(floor,divider,front,divider,back,[["door",.48]]);
     if (!level && ["wide","attic-porch","sauna","corner","hip"].includes(profile)) {
       const z = back + depth*.42;

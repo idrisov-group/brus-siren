@@ -6,7 +6,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
   CATALOG, DOOR_H, FLOOR_RISE, HALF_D, HALF_W, LOT_D, LOT_W,
   WALL_H, WALL_T, WIN_SILL, WIN_TOP,
-  glazing, windowSpec, blankState, copyContour, findRooms, localToWorld, openingAt, roomKey,
+  glazing, windowSpec, adjoining, blankState, copyContour, findRooms, localToWorld, openingAt, roomKey,
   runSelfCheck, presetState, sanitize, snapFurniture, snapWallEnd, wallConflict,
   wardrobeCut, yawForLocalXAlong,
 } from "./constructor-core.mjs";
@@ -226,7 +226,7 @@ function roofName() {
 
 function refreshChrome() {
   floorLabel.textContent = "Этаж " + (state.floorIndex + 1) + " из 3";
-  const area = findRooms(floor().walls).reduce((sum,room) => sum + room.area, 0);
+  const area = usableRooms(floor()).reduce((sum,room) => sum + room.area, 0);
   document.getElementById("area").textContent = area.toLocaleString("ru-RU",{maximumFractionDigits:1})+" м²";
   document.querySelector("[data-act='undo']").disabled = !undo.length;
   document.querySelector("[data-act='redo']").disabled = !redo.length;
@@ -250,7 +250,7 @@ function refreshChrome() {
 }
 
 function publish() {
-  const total=state.floors.flatMap(level=>findRooms(level.walls));
+  const total=state.floors.flatMap(level=>usableRooms(level));
   const params=new URLSearchParams({model:key,rooms:total.length,area:total.reduce((sum,r)=>sum+r.area,0).toFixed(1)});
   if (state.archive) {
     const archiveModel = archiveLayouts.find(item => item.id === state.archive);
@@ -534,7 +534,7 @@ function wallGroup(wall, base, exporting = false) {
         const x=.032+(width-.064)*j/n;
         addBox(hinge,.065,h(x),.135,x,bottom+h(x)/2,0,frame);
       }
-      addBox(hinge,width,.069,.14,width/2,bottom+.034,0,frame);
+      if(!adjoining(wall,hole.opening.t,hole.opening.windowType,state.floors[Math.round(base/FLOOR_RISE)-1],.01))addBox(hinge,width,.069,.14,width/2,bottom+.034,0,frame);
       addBox(hinge,Math.hypot(width,dl-dr),.069,.14,width/2,bottom+h(width/2)-.032,0,frame).rotation.z=Math.atan2(dl-dr,width);
       if(rail)addBox(hinge,rail<1?width/2:width,.048,.09,rail<1?width/4:width/2,bottom+(rail<1?height*rail:rail),0,frame);
       if(finish==='trim'){
@@ -542,7 +542,7 @@ function wallGroup(wall, base, exporting = false) {
         for(const x of [hole.a-.04,hole.b+.04])addBox(group,.08,height+.16,.21,x,bottom+height/2,0,trim);
         for(const y of [bottom-.04,bottom+height+.04])addBox(group,width,.08,.21,hole.a+width/2,y,0,trim);
       }
-      addBox(group,width+.11,.046,.29,hole.a+width/2,bottom-.025,0,frame);
+      if(hole.sill>0)addBox(group,width+.11,.046,.29,hole.a+width/2,bottom-.025,0,frame);
     }
     hinge.userData.opening=hole.opening;
     hinge.rotation.y=(hingeState.get(hole.opening.id)??(hole.opening.kind==="door"))?-1.18:0;
@@ -717,7 +717,38 @@ function addGrid() {
   ));
 }
 
-function addFloorSlab(parent, bounds, base, below) {
+function galleryVoid(level){
+ if(level!==state.floors[1]||!['dk15','m0825-chalet'].includes(state.archive))return null;
+ const {maxZ}=boundsOf(level.walls)||{},edges=[];
+ for(const w of state.floors[0].walls){
+  if(Math.abs(w.z1-maxZ)>.01||Math.abs(w.z2-maxZ)>.01)continue;
+  for(const o of w.openings){
+   if(!o.windowType?.startsWith('base'))continue;
+   const mate=adjoining(w,o.t,o.windowType,level,.01);
+   if(mate)edges.push(mate.x-o.width/2,mate.x+o.width/2)
+  }
+ }
+ return edges.length?[Math.min(...edges)-.1,maxZ-2.3,Math.max(...edges)+.1,maxZ]:null
+}
+function usableRooms(level){
+ const rooms=findRooms(level.walls),hole=galleryVoid(level);
+ if(hole){
+  const [x,z,r,b]=hole;
+  for(const room of rooms){
+   const width=Math.max(0,Math.min(room.maxX,r)-Math.max(room.minX,x));
+   const depth=Math.max(0,Math.min(room.maxZ,b)-Math.max(room.minZ,z));
+   room.area=Math.max(0,Math.round((room.area-width*depth)*10)/10)
+  }
+ }
+ return rooms
+}
+function overVoid(item){
+ const hole=galleryVoid(floor());if(!hole)return false;
+ const [a,b,c,d]=hole,cos=Math.abs(Math.cos(item.yaw)),sin=Math.abs(Math.sin(item.yaw));
+ const w=(item.w*cos+item.d*sin)/2,h=(item.d*cos+item.w*sin)/2;
+ return item.x+w>a&&item.x-w<c&&item.z+h>b&&item.z-h<d
+}
+function addFloorSlab(parent, bounds, base, below, exporting) {
   const { minX, maxX, minZ, maxZ } = bounds;
   const surfaces = [];
   // The structural deck fills the interval between the lower wall and the
@@ -738,6 +769,42 @@ function addFloorSlab(parent, bounds, base, below) {
     }
   }
   if (!surfaces.length) surfaces.push([minX,maxX,minZ,maxZ]);
+  // Cut the deck at aligned glazing, preserving the stair cut and the original footprint.
+  const upper=state.floors[Math.round(base/FLOOR_RISE)];
+  const bays=[];
+  for(const wall of below?.walls||[])for(const o of wall.openings){
+   if(!o.windowType?.startsWith('base'))continue;
+   const joint=adjoining(wall,o.t,o.windowType,upper,.01);if(!joint)continue;
+   const {x,z}=joint,horizontal=Math.abs(wall.z2-wall.z1)<.001;
+   if(!horizontal&&Math.abs(wall.x2-wall.x1)>.001)continue;
+   const w=o.width;
+   const frame=new THREE.Group();parent.add(frame);if(!exporting)wallMeshes.push(frame);frame.position.set(x,base-thickness/2,z);
+   frame.rotation.y=yawForLocalXAlong(wall.x2-wall.x1,wall.z2-wall.z1);
+   const trim=mat(o.windowType==='baseBlack'?0x272831:0xf7f5ee);
+   addBox(frame,w,thickness,.018,0,0,0,mat(0x80abc3,{transparent:true,opacity:.4,depthWrite:false}));
+   for(const u of [-1,1])addBox(frame,.065,thickness,.135,u*(w/2-.032),0,0,trim);
+   if(o.windowType==='baseGlass')addBox(frame,.065,thickness,.135,0,0,0,trim);
+   const hx=horizontal?w/2:.14,hz=horizontal?.14:w/2;
+   bays.push([x-hx,x+hx,z-hz,z+hz]);
+  }
+  const gallery=galleryVoid(upper);
+  if(gallery){
+    const [a,z,b]=gallery;
+    bays.push([a,b,z,maxZ+.2]);
+    for(const [x1,z1,x2,z2] of [[a,z,b,z],[a,z,a,maxZ],[b,z,b,maxZ]]){
+      const n=Math.ceil(Math.hypot(x2-x1,z2-z1)/.19),rail=mat(0x593a28);
+      for(let i=0;i<=n;i++)addBox(parent,.042,1,.042,x1+(x2-x1)*i/n,base+.55,z1+(z2-z1)*i/n,rail);
+      addBox(parent,Math.abs(x2-x1)+.085,.07,Math.abs(z2-z1)+.085,(x1+x2)/2,base+1.06,(z1+z2)/2,rail)
+    }
+  }
+  for(const [a,b,c,d] of bays){
+   const pieces=surfaces.splice(0);
+   for(const [l,r,f,k] of pieces){
+    const u=Math.max(a,l),v=Math.min(b,r),m=Math.max(c,f),n=Math.min(d,k);
+    if(u>=v||m>=n)surfaces.push([l,r,f,k]);
+    else surfaces.push([l,u,f,k],[v,r,f,k],[u,v,f,m],[u,v,n,k])
+   }
+  }
   for (const [x0,x1,z0,z1] of surfaces) {
     if (x1<=x0 || z1<=z0) continue;
     if (slabMaterial) {
@@ -811,7 +878,7 @@ function addStructure(root, exporting = false) {
     storey.userData.level=index;
     storey.name = "Floor_" + (index+1);
     const bounds = boundsOf(level.walls);
-    if (bounds) addFloorSlab(storey, bounds, base, state.floors[index-1]);
+    if (bounds) addFloorSlab(storey, bounds, base, state.floors[index-1],exporting);
     for (const wall of level.walls) {
       const object = wallGroup(wall, base, exporting);
       object.name = "Wall_" + wall.id;
@@ -964,7 +1031,7 @@ function drawPlan() {
     }
     drawSpan(cursor, 1);
   }
-  const rooms = findRooms(level.walls);
+  const rooms = usableRooms(level);
   ctx.fillStyle = "#3a1458";
   ctx.font = "20px Manrope, sans-serif";
   for (const room of rooms) {
@@ -1011,7 +1078,7 @@ function el(tag, attrs, children) {
 function renderInspector() {
   inspector.replaceChildren();
   const level = floor();
-  const rooms = findRooms(level.walls);
+  const rooms = usableRooms(level);
   const roomBox = el("section", {}, [el("h2", {}, ["Комнаты"])]);
   if (!rooms.length) roomBox.append(el("p", { class: "note" }, ["Замкнутый контур появится, когда стены закроют комнату."]));
   for (const room of rooms) {
@@ -1190,7 +1257,7 @@ function hoverAt(e){
     ghostAt(makeItem(armed,p.x,p.z));
   }else if(tool==='door'||tool==='window'){
     const hit=firstHit(e),wall=floor().walls.find(w=>w.id===(hit?.pick.wallId||hit?.pick.id));
-    const o=wall&&openingAt(wall,tool,hit.point,paneList.value);
+    const o=wall&&placePane(wall,tool,hit.point);
     if(!o){hidePreview();return}
     const dx=wall.x2-wall.x1,dz=wall.z2-wall.z1;
     ghostAt({kind:tool,windowType:o.windowType,x:wall.x1+dx*o.t,z:wall.z1+dz*o.t,w:o.width,d:WALL_T,
@@ -1285,13 +1352,32 @@ function tryPlaceWall(a, b) {
   return true;
 }
 
+function placePane(wall,kind,point){
+ const type=paneList.value,o=openingAt(wall,kind,point,type);
+ if(!o||kind!=='window')return o;
+ if(type.startsWith('base')||type.startsWith('crown')){
+  if(Math.abs(wall.x1-wall.x2)>.001&&Math.abs(wall.z1-wall.z2)>.001)return null
+ }
+ const mate=adjoining(wall,o.t,type,state.floors[state.floorIndex+(type.startsWith('base')?1:-1)]);
+ if(mate){
+  const len=Math.hypot(wall.x2-wall.x1,wall.z2-wall.z1);
+  if(wall.openings.every(q=>Math.abs(q.t-mate.t)*len>=(q.width+o.width)/2-.001))o.t=mate.t
+ }
+ return o
+}
 function tryOpening(kind, wallId, point) {
   const wall = floor().walls.find((entry) => entry.id === wallId);
   if (!wall) {
     setStatus("Щёлкните по стене.");
     return;
   }
-  const opening = openingAt(wall, kind, point,paneList.value);
+  const type=paneList.value;
+  if(kind==='window'&&/^(base|crown)/.test(type)){
+    if(Math.abs(wall.x1-wall.x2)>.001&&Math.abs(wall.z1-wall.z2)>.001)return setStatus('Для стыковки панорамы выберите стену вдоль сетки.');
+    if(type.startsWith('crown')&&state.floorIndex===0)return setStatus('Верхняя секция ставится на втором или третьем этаже. Сначала выберите низ.');
+    if(type.startsWith('base')&&state.floorIndex===2)return setStatus('Для нижней секции нужен ещё один этаж сверху.')
+  }
+  const opening = placePane(wall,kind,point);
   if (!opening) {
     setStatus(kind === "door" ? "Дверь не встаёт: край стены или другой проём." : "Окно не встаёт: край стены или другой проём.");
     return;
@@ -1299,6 +1385,8 @@ function tryOpening(kind, wallId, point) {
   remember();
   wall.openings.push({ id: uid(), ...opening });
   publish();
+  if(opening.windowType?.startsWith('base'))return setStatus(adjoining(wall,opening.t,opening.windowType,state.floors[state.floorIndex+1],.01)?'Панорама состыкована.':'Низ панорамы готов. На следующем этаже выберите верх той же ширины.');
+  if(opening.windowType?.startsWith('crown'))return setStatus(adjoining(wall,opening.t,opening.windowType,state.floors[state.floorIndex-1],.01)?'Панорама состыкована.':'Под этим окном можно поставить нижнюю секцию той же ширины.');
   setStatus(kind === "door" ? "Дверь врезана в стену." : "Окно врезано в стену.");
 }
 
@@ -1318,6 +1406,7 @@ function makeItem(kind, x, z) {
 }
 function placeItem(kind,x,z){
   const item=makeItem(kind,x,z),spec=CATALOG[kind];
+  if(overVoid(item))return setStatus("Здесь второй свет. Выберите место за ограждением.");
   remember();
   item.id = uid();
   floor().furniture.push(item);
@@ -1541,6 +1630,7 @@ function onPointerUp(event) {
     return;
   }
   if (tool === "furniture") {
+    if(itemDrag?.moving&&placed&&overVoid(placed)){itemDrag=null;return setStatus("Здесь второй свет. Предмет остался на месте.")}
     if (itemDrag?.moving && placed) {
       const item=floor().furniture.find(e=>e.id===itemDrag.id);
       if(item){remember();Object.assign(item,placed)}
@@ -1772,7 +1862,7 @@ document.getElementById("archive-open").addEventListener("click", () => archiveD
 document.getElementById("archive-close").addEventListener("click", () => archiveDialog.close());
 new ResizeObserver(() => resize()).observe(canvas.parentElement);
 resize();
-life=createLife({garden:details?.garden,scene,camera,canvas,world,renderer,controls,flat,openings:hingeState,firstHit,highestFloor,boundsOf,resize,refreshChrome,setStatus,rebuild,setTool,changeView,remember,deletePick,publish,library,CATALOG,reduced,
+life=createLife({galleryVoid,garden:details?.garden,scene,camera,canvas,world,renderer,controls,flat,openings:hingeState,firstHit,highestFloor,boundsOf,resize,refreshChrome,setStatus,rebuild,setTool,changeView,remember,deletePick,publish,library,CATALOG,reduced,
  get state(){return state},get tool(){return tool},get view(){return view},get night(){return lightMode==="night"},
  cancel(){pointer=itemDrag=chain=selected=null;hidePreview();endSweep()}});
 publish();
@@ -1782,7 +1872,7 @@ window.__build = {
   ready: false,
   report: runSelfCheck(),
   worldToClient,
-  rooms: () => findRooms(floor().walls).map((room) => ({
+  rooms: () => usableRooms(floor()).map((room) => ({
     area: room.area,
     name: state.names[roomKey(state.floorIndex, room)] || "",
   })),

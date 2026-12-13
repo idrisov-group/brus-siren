@@ -66,8 +66,8 @@ test('Типы окон сохраняются и вписываются в ст
   assert.deepEqual(sanitize(state).floors[0].walls[0].openings,wall.openings)
  }
 });
-test('Фасадные проёмы в каждом из 14 проектов',()=>{
- const counts=[3,3,1,5,5,4,6,5,3,4,4,3,1,3];
+test('Фасадные проёмы в каждом из 15 проектов',()=>{
+ const counts=[3,3,1,5,5,4,6,5,3,4,4,3,1,3,6];
  assert.equal(archiveLayouts.length,counts.length);
  archiveLayouts.forEach(({id},i)=>{
   const state=makeArchiveLayout(id);
@@ -80,4 +80,30 @@ test('Фасадные проёмы в каждом из 14 проектов',()
    }
   }
  })
+});
+
+import {adjoining} from './constructor-core.mjs';
+import {wardrobe,looks,applyChoice} from './wardrobe.mjs';
+test('Верх шале совпадает с нижней секцией, включая сохранённые макеты',()=>{
+ for(const [id,n] of [['dk15',3],['m0825-chalet',2]]){
+  const [a,b]=sanitize(makeArchiveLayout(id)).floors;
+  const wall=a.walls[0],panes=wall.openings.filter(o=>o.windowType?.startsWith('base'));
+  assert.equal(panes.length,n);
+  for(const o of panes)assert.ok(adjoining(wall,o.t,o.windowType,b,.001))
+ }
+});
+test('Стыковка с обратным направлением стены и смещением руки, защита от разных размеров',()=>{
+ const wall={x1:2,x2:-2,z1:3,z2:3},below={walls:[{x1:-2,x2:2,z1:3,z2:3,openings:[{windowType:'baseBlack',width:1.25,t:.3}]}]};
+ assert.equal(adjoining(wall,.62,'crownMid',below).t,.7);
+ assert.equal(adjoining(wall,.62,'crownFlat',below),null);
+ assert.equal(adjoining(wall,.15,'crownMid',below),null)
+});
+test('Гардероб содержит совместимые комплекты и сохраняет выбор остальных членов семьи',()=>{
+ const base={name:'А',years:11,coat:'tee'};
+ assert.equal(new Set(looks.map(l=>l.section)).size,8);
+ for(const l of looks){
+  const p=applyChoice(base,l);
+  for(const key of ['coat','lower','shoe','hat'])assert.ok(Object.values(wardrobe).flat().some(o=>o!==l&&o.patch[key]===p[key]));
+  assert.equal(p.years,11);assert.equal(base.coat,'tee')
+ }
 });

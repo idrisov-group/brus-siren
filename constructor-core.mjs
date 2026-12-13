@@ -226,6 +226,14 @@ export function wallConflict(wall, walls) {
 
 // label, width, sill, top, left and right drops, lights, crossbar, finish
 export const glazing = {
+ baseGlass:['Панорама · низ',2.26,.12,2.7,0,0,2,0],
+ crownL:['Панорама · верх ↗',2.26,0,2.44,1.22,0,2,0],
+ crownR:['Панорама · верх ↘',2.26,0,2.44,0,1.22,2,0],
+ crownFlat:['Панорама · верх прямой',2.26,0,2.44,0,0,2,0],
+ baseBlack:['Шале · низ',1.25,.42,2.7,0,0,1,0,'dark'],
+ crownHigh:['Шале · высокий верх',1.25,0,2.55,0,.41,1,0,'dark'],
+ crownMid:['Шале · средний верх',1.25,0,2.02,0,.41,1,0,'dark'],
+ crownLow:['Шале · низкий верх',1.25,0,1.49,0,.41,1,0,'dark'],
  classic:['Две створки',1.2,.9,2,0,0,2,0],
  tall:['Высокое с перемычкой',1.24,.48,2.23,0,0,2,.65],
  trim:['Тёмный наличник',1.04,.44,2.26,0,0,2,.65,'trim'],
@@ -263,6 +271,23 @@ export function openingAt(wall, kind, point,windowType='classic') {
   return { kind, t: center / len, width,...(kind==="window"?{windowType}:{}) };
 }
 
+export function adjoining(wall,t,type,other,radius=.54){
+ if(!other||!type||!/^base|^crown/.test(type))return null;
+ const dx=wall.x2-wall.x1,dz=wall.z2-wall.z1,len=Math.hypot(dx,dz);
+ let nearest=null;
+ for(const w of other.walls){
+  const u=w.x2-w.x1,v=w.z2-w.z1;
+  if(Math.abs(dx*v-dz*u)>.001)continue;
+  for(const o of w.openings){
+   if(!o.windowType?.startsWith(type.startsWith('base')?'crown':'base')||o.width!==windowSpec(type)[1])continue;
+   const x=w.x1+u*o.t-wall.x1,z=w.z1+v*o.t-wall.z1;
+   const pos=(dx*x+dz*z)/len,dist=Math.abs(pos-t*len);
+   if(Math.abs(x*dz-z*dx)/len>.01||dist>radius||pos<o.width/2+.11||pos>len-o.width/2-.11)continue;
+   nearest={t:pos/len,x:x+wall.x1,z:z+wall.z1,o};radius=dist
+  }
+ }
+ return nearest
+}
 export function snapFurniture(item, walls) {
   if (!item.snap) return item;
   let best = null;
